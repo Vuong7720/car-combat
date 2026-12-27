@@ -1,0 +1,224 @@
+import * as THREE from 'three';
+import './style.css';
+import { CAR_SPECS, CarTypeId } from './config/constants';
+import { buildChibiCar, ChibiCarRig, preloadVehicleModels } from './models/chibiCars';
+import { createArenaProps } from './models/props';
+import { createArena } from './scene/arena';
+import { FloatingUISystem } from './scene/floatingUI';
+import { initSceneGraphics } from './scene/lighting';
+import { ParticleSystem } from './scene/particles';
+import { HazardSystem } from './game/hazards';
+import { MatchManager } from './game/matchManager';
+import { PowerupSystem } from './game/powerups';
+import { WeaponSystem } from './game/weapons';
+import { SynthAudio } from './audio/synthAudio';
+import { createHUD, HUDController } from './ui/hud';
+import { renderEndScreen, renderStartMenu } from './ui/menus';
+
+const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+const uiRoot = document.getElementById('ui-root') as HTMLElement;
+
+const gfx = initSceneGraphics(canvas);
+const arena = createArena(gfx.scene);
+const props = createArenaProps(gfx.scene);
+const particles = new ParticleSystem(gfx.scene);
+const weapons = new WeaponSystem(gfx.scene);
+const hazards = new HazardSystem(gfx.scene);
+const powerups = new PowerupSystem(gfx.scene);
+const audio = new SynthAudio();
+const floatingUI = new FloatingUISystem(gfx.scene);
+
+const match = new MatchManager(
+  gfx.scene,
+  arena,
+  props,
+  particles,
+  weapons,
+  hazards,
+  powerups,
+  audio,
+  floatingUI
+);
+
+type GameMode = 'menu' | 'playing' | 'ended';
+let mode: GameMode = 'menu';
+let selectedCar: CarTypeId = 'buggy';
+let autoAim = true;
+let hud: HUDController | null = null;
+
+// 3D Preview Car on Center Podium in Menu
+let previewRig: ChibiCarRig | null = null;
+function setPreviewCar(type: CarTypeId) {
+  if (previewRig) {
+    gfx.scene.remove(previewRig.root);
+  }
+  const spec = CAR_SPECS[type];
+  previewRig = buildChibiCar(type, spec.defaultColor, spec.accentColor, '01');
+  previewRig.root.position.set(0, 0, 0);
+  previewRig.root.scale.setScalar(1.65);
+  gfx.scene.add(previewRig.root);
+}
+
+function showMenu() {
+  mode = 'menu';
+  match.cleanup();
+  setPreviewCar(selectedCar);
+  renderStartMenu(
+    uiRoot,
+    selectedCar,
+    (id) => {
+      selectedCar = id;
+      setPreviewCar(id);
+      showMenu();
+    },
+    startGame
+  );
+}
+
+function startGame() {
+  audio.unlock();
+  if (previewRig) {
+    gfx.scene.remove(previewRig.root);
+    previewRig = null;
+  }
+  mode = 'playing';
+  hud = createHUD(
+    uiRoot,
+    () => audio.toggleMute(),
+    () => {
+      autoAim = !autoAim;
+    }
+  );
+  match.startMatch(selectedCar);
+}
+
+function endGame() {
+  mode = 'ended';
+  renderEndScreen(uiRoot, match.cars, () => {
+    startGame();
+  });
+}
+
+// Input Handling
+const keys = new Set<string>();
+let mouseDown = false;
+const mouseNDC = new THREE.Vector2();
+const raycaster = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const aimPoint = new THREE.Vector3();
+
+window.addEventListener('keydown', (e) => {
+  const code = e.code;
+  keys.add(code);
+  if (mode === 'playing' && hud) {
+    if (code === 'Digit1' || code === 'KeyQ') match.pickPlayerUpgradeByIndex(0, hud);
+    if (code === 'Digit2' || code === 'KeyE') match.pickPlayerUpgradeByIndex(1, hud);
+    if (code === 'Digit3' || code === 'KeyR') match.pickPlayerUpgradeByIndex(2, hud);
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+});
+
+window.addEventListener('mousemove', (e) => {
+  mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+  mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+});
+
+window.addEventListener('mousedown', (e) => {
+  if (e.button === 0) mouseDown = true;
+});
+
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) mouseDown = false;
+});
+
+// Camera tracking target
+const camLook = new THREE.Vector3(0, 0, 0);
+
+// Preload all real .glb 3D vehicles before showing Start Menu
+uiRoot.innerHTML = `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b1120;color:#38bdf8;font-family:Fredoka,sans-serif;font-size:1.5rem;letter-spacing:2px;">ĐANG TẢI MÔ HÌNH 3D...</div>`;
+preloadVehicleModels().then(() => {
+  showMenu();
+});
+
+let lastTime = performance.now();
+let menuElapsed = 0;
+
+function animate(now: number) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  if (mode === 'menu') {
+    menuElapsed += dt;
+    props.update(dt, menuElapsed);
+    arena.update(dt, menuElapsed, 0);
+    if (previewRig) {
+      previewRig.root.rotation.y = menuElapsed * 0.65;
+      previewRig.updateVisuals(dt, menuElapsed, 10, 0, false, 0);
+    }
+    gfx.camera.position.lerp(new THREE.Vector3(0, 6.2, 13.5), dt * 4);
+    camLook.lerp(new THREE.Vector3(0, 1.4, 0), dt * 4);
+    gfx.camera.lookAt(camLook);
+    gfx.updateShadowTarget(0, 0);
+  } else if (mode === 'playing' && hud) {
+    // Player Controls
+    let mx = 0;
+    let mz = 0;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) mz -= 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) mz += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+
+    match.player.input.moveX = mx;
+    match.player.input.moveZ = mz;
+    match.player.input.nitro = keys.has('Space');
+
+    if (!autoAim) {
+      match.player.input.fire = mouseDown;
+      raycaster.setFromCamera(mouseNDC, gfx.camera);
+      if (raycaster.ray.intersectPlane(groundPlane, aimPoint)) {
+        match.player.input.aimWorldX = aimPoint.x;
+        match.player.input.aimWorldZ = aimPoint.z;
+      }
+    }
+
+    match.update(dt, hud, autoAim, endGame);
+
+    // Smooth ~39-degree angled follow camera + screen shake (FOV 48)
+    const targetX = match.player.x;
+    const targetZ = match.player.z;
+    camLook.x = THREE.MathUtils.lerp(camLook.x, targetX, dt * 8);
+    camLook.y = THREE.MathUtils.lerp(camLook.y, 1.0, dt * 8);
+    camLook.z = THREE.MathUtils.lerp(camLook.z, targetZ, dt * 8);
+
+    const shakeX = (Math.random() - 0.5) * match.screenShake;
+    const shakeY = (Math.random() - 0.5) * match.screenShake;
+
+    const desiredCamPos = new THREE.Vector3(
+      camLook.x + shakeX,
+      26 + shakeY,
+      camLook.z + 34
+    );
+    gfx.camera.position.lerp(desiredCamPos, dt * 9);
+    gfx.camera.lookAt(camLook);
+
+    // Dynamic FOV speed boost when Nitro is active
+    const targetFov = match.player.alive && match.player.input.nitro && match.player.nitro > 4 ? 52 : 46;
+    if (Math.abs(gfx.camera.fov - targetFov) > 0.05) {
+      gfx.camera.fov = THREE.MathUtils.lerp(gfx.camera.fov, targetFov, dt * 7);
+      gfx.camera.updateProjectionMatrix();
+    }
+    gfx.updateShadowTarget(camLook.x, camLook.z);
+  } else if (mode === 'ended') {
+    menuElapsed += dt;
+    props.update(dt, menuElapsed);
+    arena.update(dt, menuElapsed, 0);
+  }
+
+  gfx.composer.render();
+}
+
+requestAnimationFrame(animate);

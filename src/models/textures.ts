@@ -259,9 +259,10 @@ export function createBlobShadowTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(6, 14, 24, 0.62)');
-  grad.addColorStop(0.55, 'rgba(6, 14, 24, 0.34)');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 6, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(3, 8, 16, 0.88)');
+  grad.addColorStop(0.45, 'rgba(4, 10, 20, 0.62)');
+  grad.addColorStop(0.75, 'rgba(6, 14, 24, 0.24)');
   grad.addColorStop(1, 'rgba(6, 14, 24, 0)');
 
   ctx.fillStyle = grad;

@@ -135,8 +135,8 @@ export function createArena(scene: THREE.Scene): ArenaVisuals {
   const neonMat = new THREE.MeshStandardMaterial({
     color: '#38bdf8',
     emissive: '#38bdf8',
-    emissiveIntensity: 1.4,
-    roughness: 0.2,
+    emissiveIntensity: 0.92,
+    roughness: 0.25,
   });
   const neonRim = new THREE.Mesh(neonGeo, neonMat);
   neonRim.position.y = ARENA.WALL_HEIGHT + 0.25;
@@ -156,14 +156,14 @@ export function createArena(scene: THREE.Scene): ArenaVisuals {
   const accentStripMat = new THREE.MeshStandardMaterial({
     color: '#f59e0b',
     emissive: '#f59e0b',
-    emissiveIntensity: 1.1,
-    roughness: 0.2,
+    emissiveIntensity: 0.82,
+    roughness: 0.25,
   });
   const cyanStripMat = new THREE.MeshStandardMaterial({
     color: '#00f5d4',
     emissive: '#00f5d4',
-    emissiveIntensity: 1.1,
-    roughness: 0.2,
+    emissiveIntensity: 0.82,
+    roughness: 0.25,
   });
 
   // 3 sleek illuminated stadium decks (NO childish pill-spectators!)
@@ -299,12 +299,12 @@ export function createArena(scene: THREE.Scene): ArenaVisuals {
     // Stadium neon pulse on KO celebration
     if (flashTimer > 0) {
       flashTimer = Math.max(0, flashTimer - dt);
-      const pulse = 1.4 + Math.abs(Math.sin(elapsed * 18)) * 1.4;
+      const pulse = 1.1 + Math.abs(Math.sin(elapsed * 18)) * 0.8;
       neonMat.emissiveIntensity = pulse;
       accentStripMat.emissiveIntensity = pulse;
     } else {
-      neonMat.emissiveIntensity = 1.3;
-      accentStripMat.emissiveIntensity = 1.05;
+      neonMat.emissiveIntensity = 0.92;
+      accentStripMat.emissiveIntensity = 0.82;
     }
 
     // Center powerup ring pulse

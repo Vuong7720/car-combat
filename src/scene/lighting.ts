@@ -22,28 +22,27 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     powerPreference: 'high-performance',
   });
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.96;
+  renderer.toneMappingExposure = 0.98;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0c1426');
-  scene.fog = new THREE.Fog('#18243d', 240, 560);
+  scene.background = new THREE.Color('#091122');
+  scene.fog = new THREE.FogExp2('#101c33', 0.00135);
 
-  // Load real Poly Haven Sunset HDRI for cinematic PBR car reflections & skybox
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   new RGBELoader().load('/assets/hdr/sunset_stadium.hdr', (hdrTex) => {
     hdrTex.mapping = THREE.EquirectangularReflectionMapping;
     const envRT = pmrem.fromEquirectangular(hdrTex);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.85;
+    scene.environmentIntensity = 0.72;
     scene.background = hdrTex;
-    scene.backgroundBlurriness = 0.08;
-    scene.backgroundIntensity = 0.72;
+    scene.backgroundBlurriness = 0.06;
+    scene.backgroundIntensity = 0.68;
     pmrem.dispose();
   });
 
@@ -51,42 +50,42 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   camera.position.set(0, 26, 34);
   camera.lookAt(0, 0, 0);
 
-  // Subtle hemisphere fill
-  const hemiLight = new THREE.HemisphereLight('#ffd6a5', '#1b263b', 0.35);
+  const hemiLight = new THREE.HemisphereLight('#ffe5c2', '#121e33', 0.42);
   hemiLight.position.set(0, 60, 0);
   scene.add(hemiLight);
 
-  // Golden-hour Sunset Stadium Key Light (45-deg crisp shadows)
-  const sunLight = new THREE.DirectionalLight('#ffdfb8', 2.2);
+  const sunLight = new THREE.DirectionalLight('#ffebd2', 2.25);
   sunLight.position.set(55, 62, 42);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 220;
-  const d = 62;
+  const d = 64;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.03;
+  sunLight.shadow.bias = -0.00035;
+  sunLight.shadow.normalBias = 0.025;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Cool eSports Stadium Cyan-Blue Rim Light for metallic edge pop
-  const rimLight = new THREE.DirectionalLight('#38bdf8', 0.75);
-  rimLight.position.set(-55, 28, -45);
+  const rimLight = new THREE.DirectionalLight('#7dd3fc', 0.75);
+  rimLight.position.set(-55, 30, -48);
   scene.add(rimLight);
 
-  // Post-processing: RenderPass -> Crisp selective Bloom -> OutputPass
+  const centerSpot = new THREE.PointLight('#e0f2fe', 10, 38, 1.5);
+  centerSpot.position.set(0, 12, 2);
+  scene.add(centerSpot);
+
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
 
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.28, // clean subtle glow
-    0.38,
-    0.95  // strict threshold: ONLY projectiles, nitro, neon trims & explosions bloom
+    0.18,
+    0.32,
+    1.05
   );
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());

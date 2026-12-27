@@ -16,12 +16,21 @@ export interface Projectile {
   bouncesLeft: number;
   aoeRadius: number;
   life: number;
-  mesh: THREE.Mesh;
-  warningMesh?: THREE.Mesh;
+  maxLife: number;
+  flightTime?: number;
+  elapsed: number;
+  trailTimer: number;
+  mesh: THREE.Object3D;
+  mats: THREE.Material[];
+  warningGroup?: THREE.Group;
+  warningFill?: THREE.Mesh;
+  warningMats?: THREE.Material[];
 }
 
 interface LaserBeam {
-  mesh: THREE.Mesh;
+  group: THREE.Group;
+  geos: THREE.BufferGeometry[];
+  mats: THREE.Material[];
   life: number;
   maxLife: number;
 }
@@ -29,15 +38,19 @@ interface LaserBeam {
 interface LaserCharge {
   ownerId: string;
   lockedYaw: number;
+  spreadOffset: number;
   range: number;
   damage: number;
   timeLeft: number;
+  lockWindow: number;
   sightMesh: THREE.Mesh;
 }
 
 export interface WeaponCallbacks {
   onDamage: (victim: CarEntity, attackerId: string, dmg: number, knockX: number, knockZ: number) => void;
   onExplosion: (x: number, y: number, z: number, color: string, scale: number) => void;
+  onMuzzleFlash: (x: number, y: number, z: number, yaw: number, color: string, scale: number) => void;
+  onTrail: (x: number, y: number, z: number, color: string, scale: number, life: number, additive: boolean) => void;
   onSound: (kind: 'shoot_bullet' | 'shoot_laser' | 'shoot_mortar' | 'explosion' | 'saw') => void;
 }
 
@@ -48,28 +61,71 @@ export class WeaponSystem {
   private group = new THREE.Group();
   private shotCounters = new Map<string, number>();
 
-  private bulletGeo = new THREE.CapsuleGeometry(0.24, 1.35, 6, 10);
-  private missileGeo = new THREE.ConeGeometry(0.38, 1.25, 8);
-  private mortarGeo = new THREE.SphereGeometry(0.65, 12, 12);
-  private mineGeo = new THREE.CylinderGeometry(0.58, 0.65, 0.3, 12);
-  private bombGeo = new THREE.SphereGeometry(0.75, 12, 12);
+  // Shared procedural geometries (60 FPS, zero external assets)
+  private bulletCoreGeo = new THREE.CapsuleGeometry(0.085, 0.95, 5, 8);
+  private bulletGlowGeo = new THREE.CapsuleGeometry(0.19, 1.28, 5, 8);
+  private bulletTailGeo = new THREE.ConeGeometry(0.15, 1.25, 8);
+
+  private missileBodyGeo = new THREE.CylinderGeometry(0.16, 0.18, 0.9, 8);
+  private missileNoseGeo = new THREE.ConeGeometry(0.17, 0.45, 8);
+  private missileThrusterGeo = new THREE.ConeGeometry(0.16, 0.85, 8);
+
+  private mortarBodyGeo = new THREE.CylinderGeometry(0.32, 0.28, 0.85, 10);
+  private mortarNoseGeo = new THREE.SphereGeometry(0.32, 10, 8);
+  private mortarTailGeo = new THREE.ConeGeometry(0.28, 1.15, 8);
+
+  private mineGeo = new THREE.CylinderGeometry(0.56, 0.64, 0.26, 12);
+  private mineBeaconGeo = new THREE.SphereGeometry(0.18, 8, 8);
+
+  private bombBodyGeo = new THREE.SphereGeometry(0.62, 12, 10);
+  private bombBandGeo = new THREE.TorusGeometry(0.62, 0.08, 8, 16);
+
+  private telegraphOuterGeo = new THREE.RingGeometry(0.92, 1.0, 32);
+  private telegraphFillGeo = new THREE.CircleGeometry(1.0, 32);
+  private beamPulseRingGeo = new THREE.RingGeometry(0.22, 0.42, 16);
 
   constructor(scene: THREE.Scene) {
-    this.bulletGeo.rotateX(Math.PI / 2);
-    this.missileGeo.rotateX(Math.PI / 2);
+    this.bulletCoreGeo.rotateX(Math.PI / 2);
+    this.bulletGlowGeo.rotateX(Math.PI / 2);
+    this.bulletTailGeo.rotateX(-Math.PI / 2);
+
+    this.missileBodyGeo.rotateX(Math.PI / 2);
+    this.missileNoseGeo.rotateX(Math.PI / 2);
+    this.missileThrusterGeo.rotateX(-Math.PI / 2);
+
+    this.mortarBodyGeo.rotateX(Math.PI / 2);
+    this.mortarTailGeo.rotateX(-Math.PI / 2);
+
+    this.telegraphOuterGeo.rotateX(-Math.PI / 2);
+    this.telegraphFillGeo.rotateX(-Math.PI / 2);
+
     scene.add(this.group);
+  }
+
+  private disposeProjectile(p: Projectile) {
+    this.group.remove(p.mesh);
+    for (const m of p.mats) m.dispose();
+    if (p.warningGroup) {
+      this.group.remove(p.warningGroup);
+      if (p.warningMats) {
+        for (const m of p.warningMats) m.dispose();
+      }
+    }
   }
 
   clear() {
     for (const p of this.projectiles) {
-      this.group.remove(p.mesh);
-      if (p.warningMesh) this.group.remove(p.warningMesh);
+      this.disposeProjectile(p);
     }
     for (const b of this.beams) {
-      this.group.remove(b.mesh);
+      this.group.remove(b.group);
+      for (const g of b.geos) g.dispose();
+      for (const m of b.mats) m.dispose();
     }
     for (const lc of this.laserCharges) {
       this.group.remove(lc.sightMesh);
+      lc.sightMesh.geometry.dispose();
+      (lc.sightMesh.material as THREE.Material).dispose();
     }
     this.projectiles = [];
     this.beams = [];
@@ -77,22 +133,71 @@ export class WeaponSystem {
     this.shotCounters.clear();
   }
 
+  /**
+   * Builds a readable ground impact telegraph with a crisp outer ring + expanding countdown fill disc.
+   */
+  private createGroundTelegraph(x: number, z: number, radius: number, color: string) {
+    const g = new THREE.Group();
+    g.position.set(x, 0.06, z);
+
+    const outerMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const outer = new THREE.Mesh(this.telegraphOuterGeo, outerMat);
+    outer.scale.setScalar(radius);
+    g.add(outer);
+
+    const fillMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const fill = new THREE.Mesh(this.telegraphFillGeo, fillMat);
+    fill.position.y = 0.005;
+    fill.scale.setScalar(0.1);
+    g.add(fill);
+
+    this.group.add(g);
+    return { warningGroup: g, warningFill: fill, warningMats: [outerMat, fillMat] };
+  }
+
   spawnBombDrop(ownerId: string, targetX: number, targetZ: number) {
-    const warn = new THREE.Mesh(
-      new THREE.RingGeometry(0.4, 3.2, 24),
-      new THREE.MeshBasicMaterial({ color: '#ff3b5c', transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    const aoeRadius = 4.2;
+    const { warningGroup, warningFill, warningMats } = this.createGroundTelegraph(
+      targetX,
+      targetZ,
+      aoeRadius,
+      '#ff3b5c'
     );
-    warn.rotation.x = -Math.PI / 2;
-    warn.position.set(targetX, 0.06, targetZ);
-    this.group.add(warn);
 
-    const mesh = new THREE.Mesh(
-      this.bombGeo,
-      new THREE.MeshStandardMaterial({ color: '#1e293b', emissive: '#ff3b5c', emissiveIntensity: 1.4 })
-    );
-    mesh.position.set(targetX, 22, targetZ);
-    this.group.add(mesh);
+    const bombGroup = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      roughness: 0.42,
+      metalness: 0.72,
+    });
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: '#ff3b5c',
+      emissive: '#ff3b5c',
+      emissiveIntensity: 1.9,
+      roughness: 0.2,
+    });
+    bombGroup.add(new THREE.Mesh(this.bombBodyGeo, bodyMat));
+    const band = new THREE.Mesh(this.bombBandGeo, bandMat);
+    band.rotation.x = Math.PI / 2;
+    bombGroup.add(band);
+    bombGroup.position.set(targetX, 22, targetZ);
+    this.group.add(bombGroup);
 
+    const flightTime = (22 - 0.25) / 24;
     this.projectiles.push({
       kind: 'bomb',
       ownerId,
@@ -105,10 +210,17 @@ export class WeaponSystem {
       damage: 34,
       radius: 0.65,
       bouncesLeft: 0,
-      aoeRadius: 4.2,
+      aoeRadius,
       life: 2.5,
-      mesh,
-      warningMesh: warn,
+      maxLife: 2.5,
+      flightTime,
+      elapsed: 0,
+      trailTimer: 0,
+      mesh: bombGroup,
+      mats: [bodyMat, bandMat],
+      warningGroup,
+      warningFill,
+      warningMats,
     });
   }
 
@@ -193,12 +305,24 @@ export class WeaponSystem {
         car.y < 0.3
       ) {
         car.mineCooldown = 0.65;
-        const mineMesh = new THREE.Mesh(
-          this.mineGeo,
-          new THREE.MeshStandardMaterial({ color: '#ff3b5c', emissive: '#ff3b5c', emissiveIntensity: 1.5 })
-        );
-        mineMesh.position.set(car.x, 0.14, car.z);
-        this.group.add(mineMesh);
+        const mineGroup = new THREE.Group();
+        const casingMat = new THREE.MeshStandardMaterial({
+          color: '#1e293b',
+          roughness: 0.45,
+          metalness: 0.72,
+        });
+        const beaconMat = new THREE.MeshStandardMaterial({
+          color: '#ff3b5c',
+          emissive: '#ff3b5c',
+          emissiveIntensity: 1.8,
+        });
+        mineGroup.add(new THREE.Mesh(this.mineGeo, casingMat));
+        const beacon = new THREE.Mesh(this.mineBeaconGeo, beaconMat);
+        beacon.position.y = 0.16;
+        mineGroup.add(beacon);
+        mineGroup.position.set(car.x, 0.14, car.z);
+        this.group.add(mineGroup);
+
         this.projectiles.push({
           kind: 'mine',
           ownerId: car.id,
@@ -213,7 +337,11 @@ export class WeaponSystem {
           bouncesLeft: 0,
           aoeRadius: 2.6,
           life: 6.5,
-          mesh: mineMesh,
+          maxLife: 6.5,
+          elapsed: 0,
+          trailTimer: 0,
+          mesh: mineGroup,
+          mats: [casingMat, beaconMat],
         });
       }
 
@@ -223,151 +351,239 @@ export class WeaponSystem {
         car.fireCooldown = car.spec.weaponCooldown;
         const dirX = Math.sin(car.aimYaw);
         const dirZ = Math.cos(car.aimYaw);
+        // Right vector perpendicular to aimYaw
+        const rightX = dirZ;
+        const rightZ = -dirX;
+        const giantMult = car.giantTimer > 0 ? 1.5 : 1.0;
 
         if (car.spec.id === 'buggy') {
           const count = (this.shotCounters.get(car.id) ?? 0) + 1;
           this.shotCounters.set(car.id, count);
 
-          // Bold, bright, readable glowing plasma tracer bolt
-          const bulletMat = new THREE.MeshStandardMaterial({
-            color: '#fffbeb',
-            emissive: '#ff9f1c',
-            emissiveIntensity: 2.4,
-            roughness: 0.1,
-          });
-          const mesh = new THREE.Mesh(this.bulletGeo, bulletMat);
-          mesh.position.set(car.x + dirX * 2.1, car.y + 1.55, car.z + dirZ * 2.1);
-          mesh.rotation.y = car.aimYaw;
-          this.group.add(mesh);
+          // Alternate between left & right Twin Plasma Cannon barrels
+          const barrelSide = (count % 2 === 0 ? 0.22 : -0.22) * giantMult;
+          const muzzleX = car.x + dirX * (1.85 * giantMult) + rightX * barrelSide;
+          const muzzleY = car.y + 1.9 * giantMult;
+          const muzzleZ = car.z + dirZ * (1.85 * giantMult) + rightZ * barrelSide;
 
-          // Muzzle flash
-          cb.onExplosion(mesh.position.x, mesh.position.y, mesh.position.z, '#ffe066', 1.5);
+          // Multi-layer Plasma Bolt: white-hot core + additive orange aura + tapered plasma tail
+          const boltGroup = new THREE.Group();
+          const coreMat = new THREE.MeshBasicMaterial({
+            color: '#ffffff',
+            transparent: true,
+            opacity: 0.96,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          const glowMat = new THREE.MeshBasicMaterial({
+            color: '#ff9f1c',
+            transparent: true,
+            opacity: 0.65,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          const tailMat = new THREE.MeshBasicMaterial({
+            color: '#ffbe0b',
+            transparent: true,
+            opacity: 0.48,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          boltGroup.add(new THREE.Mesh(this.bulletCoreGeo, coreMat));
+          boltGroup.add(new THREE.Mesh(this.bulletGlowGeo, glowMat));
+          const tail = new THREE.Mesh(this.bulletTailGeo, tailMat);
+          tail.position.z = -0.82;
+          boltGroup.add(tail);
+
+          boltGroup.position.set(muzzleX, muzzleY, muzzleZ);
+          boltGroup.rotation.y = car.aimYaw;
+          this.group.add(boltGroup);
+
+          // Crisp directional muzzle flash (no screen-shaking shockwave!)
+          cb.onMuzzleFlash(muzzleX, muzzleY, muzzleZ, car.aimYaw, '#ffbe0b', 0.95);
 
           this.projectiles.push({
             kind: 'bullet',
             ownerId: car.id,
-            x: mesh.position.x,
-            y: mesh.position.y,
-            z: mesh.position.z,
-            vx: dirX * 29,
+            x: muzzleX,
+            y: muzzleY,
+            z: muzzleZ,
+            vx: dirX * 30,
             vy: 0,
-            vz: dirZ * 29,
+            vz: dirZ * 30,
             damage: car.spec.weaponDamage * dmgMult,
             radius: 0.6,
             bouncesLeft: car.weaponLevel >= 2 ? 1 : 0,
             aoeRadius: 0,
             life: 1.6,
-            mesh,
+            maxLife: 1.6,
+            elapsed: 0,
+            trailTimer: 0,
+            mesh: boltGroup,
+            mats: [coreMat, glowMat, tailMat],
           });
           cb.onSound('shoot_bullet');
 
           // Lv3: Homing mini-missile every 4th shot
           if (car.weaponLevel >= 3 && count % 4 === 0) {
-            const mMesh = new THREE.Mesh(
-              this.missileGeo,
-              new THREE.MeshStandardMaterial({
-                color: '#ffffff',
-                emissive: '#ff2a55',
-                emissiveIntensity: 2.2,
-              })
-            );
-            mMesh.position.set(car.x, car.y + 2.0, car.z);
-            mMesh.rotation.y = car.aimYaw;
-            this.group.add(mMesh);
+            const mGroup = new THREE.Group();
+            const mBodyMat = new THREE.MeshStandardMaterial({
+              color: '#e2e8f0',
+              roughness: 0.35,
+              metalness: 0.7,
+            });
+            const mNoseMat = new THREE.MeshStandardMaterial({
+              color: '#ff2a55',
+              emissive: '#ff2a55',
+              emissiveIntensity: 1.5,
+            });
+            const mThrustMat = new THREE.MeshBasicMaterial({
+              color: '#ffbe0b',
+              transparent: true,
+              opacity: 0.85,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            });
+            mGroup.add(new THREE.Mesh(this.missileBodyGeo, mBodyMat));
+            const nose = new THREE.Mesh(this.missileNoseGeo, mNoseMat);
+            nose.position.z = 0.65;
+            mGroup.add(nose);
+            const thrust = new THREE.Mesh(this.missileThrusterGeo, mThrustMat);
+            thrust.position.z = -0.82;
+            mGroup.add(thrust);
+
+            const mx = car.x + dirX * 1.2;
+            const my = car.y + 2.15 * giantMult;
+            const mz = car.z + dirZ * 1.2;
+            mGroup.position.set(mx, my, mz);
+            mGroup.rotation.y = car.aimYaw;
+            this.group.add(mGroup);
+
             this.projectiles.push({
               kind: 'missile',
               ownerId: car.id,
-              x: car.x,
-              y: car.y + 2.0,
-              z: car.z,
-              vx: dirX * 21,
+              x: mx,
+              y: my,
+              z: mz,
+              vx: dirX * 22,
               vy: 0,
-              vz: dirZ * 21,
+              vz: dirZ * 22,
               damage: 18 * dmgMult,
               radius: 0.72,
               bouncesLeft: 0,
               aoeRadius: 2.8,
               life: 2.8,
-              mesh: mMesh,
+              maxLife: 2.8,
+              elapsed: 0,
+              trailTimer: 0,
+              mesh: mGroup,
+              mats: [mBodyMat, mNoseMat, mThrustMat],
             });
           }
         } else if (car.spec.id === 'tank') {
-          // Lobbed Fiery Mortar Shell with ground landing warning ring!
+          // Lobbed Fiery Siege Mortar Shell with animated countdown ground telegraph
           const distToTarget = target
             ? Math.min(car.spec.weaponRange, Math.hypot(target.x - car.x, target.z - car.z))
             : 20;
           const flightTime = 1.05;
           const hSpeed = distToTarget / flightTime;
-          const vy = (0.5 * PHYSICS.GRAVITY * flightTime * flightTime - 1.8) / flightTime;
+          const muzzleY = car.y + 2.12 * giantMult;
+          const vy = (0.5 * PHYSICS.GRAVITY * flightTime * flightTime - (muzzleY - 0.25)) / flightTime;
 
           const landX = car.x + dirX * distToTarget;
           const landZ = car.z + dirZ * distToTarget;
-          const warn = new THREE.Mesh(
-            new THREE.RingGeometry(0.5, 4.2, 24),
-            new THREE.MeshBasicMaterial({
-              color: '#ff3b5c',
-              transparent: true,
-              opacity: 0.45,
-              side: THREE.DoubleSide,
-              depthWrite: false,
-            })
+          const aoeRadius = 4.8;
+          const { warningGroup, warningFill, warningMats } = this.createGroundTelegraph(
+            landX,
+            landZ,
+            aoeRadius,
+            '#ff5400'
           );
-          warn.rotation.x = -Math.PI / 2;
-          warn.position.set(landX, 0.06, landZ);
-          this.group.add(warn);
 
-          const mesh = new THREE.Mesh(
-            this.mortarGeo,
-            new THREE.MeshStandardMaterial({
-              color: '#fff3b0',
-              emissive: '#ff5400',
-              emissiveIntensity: 2.4,
-            })
-          );
-          mesh.position.set(car.x + dirX * 2.1, car.y + 2.2, car.z + dirZ * 2.1);
-          this.group.add(mesh);
+          // Multi-layer artillery shell (steel casing + glowing nose + additive flame tail)
+          const shellGroup = new THREE.Group();
+          const casingMat = new THREE.MeshStandardMaterial({
+            color: '#283244',
+            roughness: 0.42,
+            metalness: 0.8,
+          });
+          const noseMat = new THREE.MeshStandardMaterial({
+            color: '#fff3b0',
+            emissive: '#ff5400',
+            emissiveIntensity: 2.1,
+          });
+          const tailMat = new THREE.MeshBasicMaterial({
+            color: '#ff9f1c',
+            transparent: true,
+            opacity: 0.75,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          shellGroup.add(new THREE.Mesh(this.mortarBodyGeo, casingMat));
+          const nose = new THREE.Mesh(this.mortarNoseGeo, noseMat);
+          nose.position.z = 0.42;
+          shellGroup.add(nose);
+          const tail = new THREE.Mesh(this.mortarTailGeo, tailMat);
+          tail.position.z = -0.88;
+          shellGroup.add(tail);
 
-          cb.onExplosion(mesh.position.x, mesh.position.y, mesh.position.z, '#ff9f1c', 2.2);
+          const muzzleX = car.x + dirX * (2.45 * giantMult);
+          const muzzleZ = car.z + dirZ * (2.45 * giantMult);
+          shellGroup.position.set(muzzleX, muzzleY, muzzleZ);
+          this.group.add(shellGroup);
+
+          cb.onMuzzleFlash(muzzleX, muzzleY, muzzleZ, car.aimYaw, '#ff9f1c', 1.45);
 
           this.projectiles.push({
             kind: 'mortar',
             ownerId: car.id,
-            x: mesh.position.x,
-            y: mesh.position.y,
-            z: mesh.position.z,
+            x: muzzleX,
+            y: muzzleY,
+            z: muzzleZ,
             vx: dirX * hSpeed,
             vy,
             vz: dirZ * hSpeed,
             damage: car.spec.weaponDamage * dmgMult,
             radius: 0.75,
             bouncesLeft: 0,
-            aoeRadius: 4.8,
+            aoeRadius,
             life: 2.5,
-            mesh,
-            warningMesh: warn,
+            maxLife: 2.5,
+            flightTime,
+            elapsed: 0,
+            trailTimer: 0,
+            mesh: shellGroup,
+            mats: [casingMat, noseMat, tailMat],
+            warningGroup,
+            warningFill,
+            warningMats,
           });
           cb.onSound('shoot_mortar');
         } else if (car.spec.id === 'rc') {
-          // Balanced Railgun: Lock angle + 0.36s visible targeting laser sight before firing
-          // so moving/drifting opponents can dodge instead of eating unavoidable instant hits!
-          const spread = car.isPlayer ? 0.035 : 0.09;
-          const lockedYaw = car.aimYaw + (Math.random() - 0.5) * spread * 2;
+          // Track-then-Lock Pulse Railgun starting cleanly at dorsal railgun muzzle
+          const spread = car.isPlayer ? 0 : 0.04;
+          const spreadOffset = (Math.random() - 0.5) * spread * 2;
+          const lockedYaw = car.aimYaw + spreadOffset;
           const range = car.spec.weaponRange;
+          const muzzleOffset = 1.9 * giantMult;
+          const beamLen = Math.max(1, range - muzzleOffset);
           const lDirX = Math.sin(lockedYaw);
           const lDirZ = Math.cos(lockedYaw);
 
-          const sightGeo = new THREE.CylinderGeometry(0.06, 0.06, range, 6);
+          const sightGeo = new THREE.CylinderGeometry(0.045, 0.045, beamLen, 6);
           sightGeo.rotateX(Math.PI / 2);
           const sightMat = new THREE.MeshBasicMaterial({
             color: '#ff3b5c',
             transparent: true,
-            opacity: 0.65,
+            opacity: 0.58,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
           });
           const sightMesh = new THREE.Mesh(sightGeo, sightMat);
           sightMesh.position.set(
-            car.x + lDirX * (range * 0.5),
-            car.y + 1.35,
-            car.z + lDirZ * (range * 0.5)
+            car.x + lDirX * (muzzleOffset + beamLen * 0.5),
+            car.y + 1.62 * giantMult,
+            car.z + lDirZ * (muzzleOffset + beamLen * 0.5)
           );
           sightMesh.rotation.y = lockedYaw;
           this.group.add(sightMesh);
@@ -375,16 +591,18 @@ export class WeaponSystem {
           this.laserCharges.push({
             ownerId: car.id,
             lockedYaw,
+            spreadOffset,
             range,
             damage: car.spec.weaponDamage * dmgMult,
-            timeLeft: 0.36,
+            timeLeft: 0.22,
+            lockWindow: 0.08,
             sightMesh,
           });
         }
       }
     }
 
-    // Update Pending Railgun Laser Charges (fire along locked angle after telegraph)
+    // Update Pending Railgun Laser Charges
     for (let i = this.laserCharges.length - 1; i >= 0; i--) {
       const lc = this.laserCharges[i];
       lc.timeLeft -= dt;
@@ -398,77 +616,131 @@ export class WeaponSystem {
         continue;
       }
 
+      const giantMult = owner.giantTimer > 0 ? 1.5 : 1.0;
+      const muzzleOffset = 1.9 * giantMult;
+      const beamLen = Math.max(1, lc.range - muzzleOffset);
+      const muzzleY = owner.y + 1.62 * giantMult;
+
+      const sightMat = lc.sightMesh.material as THREE.MeshBasicMaterial;
+      if (lc.timeLeft > lc.lockWindow) {
+        lc.lockedYaw = owner.aimYaw + lc.spreadOffset;
+        sightMat.color.set('#ff3b5c');
+        sightMat.opacity = 0.55;
+        lc.sightMesh.scale.set(1, 1, 1);
+      } else {
+        sightMat.color.set('#00f5d4');
+        sightMat.opacity = 0.92;
+        lc.sightMesh.scale.set(1.75, 1.75, 1);
+      }
+
       const lDirX = Math.sin(lc.lockedYaw);
       const lDirZ = Math.cos(lc.lockedYaw);
       lc.sightMesh.position.set(
-        owner.x + lDirX * (lc.range * 0.5),
-        owner.y + 1.35,
-        owner.z + lDirZ * (lc.range * 0.5)
+        owner.x + lDirX * (muzzleOffset + beamLen * 0.5),
+        muzzleY,
+        owner.z + lDirZ * (muzzleOffset + beamLen * 0.5)
       );
+      lc.sightMesh.rotation.y = lc.lockedYaw;
 
       if (lc.timeLeft <= 0) {
-        // Remove sightline and fire actual Railgun beam along the locked direction
         this.group.remove(lc.sightMesh);
         lc.sightMesh.geometry.dispose();
         (lc.sightMesh.material as THREE.Material).dispose();
         this.laserCharges.splice(i, 1);
 
-        let hitDist = lc.range;
-        let hitCar: CarEntity | null = null;
-
+        const beamDist = lc.range;
         for (const other of cars) {
           if (other.id === owner.id || !other.alive || other.y > 1.8) continue;
           const ox = other.x - owner.x;
           const oz = other.z - owner.z;
           const proj = ox * lDirX + oz * lDirZ;
-          if (proj > 0 && proj < hitDist) {
+          if (proj > 0 && proj < beamDist) {
             const perpSq = ox * ox + oz * oz - proj * proj;
-            const hitR = other.spec.radius * (other.giantTimer > 0 ? 1.5 : 1) + 0.15;
+            const hitR = other.spec.radius * (other.giantTimer > 0 ? 1.5 : 1) + 0.45;
             if (perpSq <= hitR * hitR) {
-              hitDist = proj;
-              hitCar = other;
+              cb.onDamage(other, owner.id, lc.damage, lDirX * 7.5, lDirZ * 7.5);
+              cb.onExplosion(other.x, other.y + 1.1, other.z, '#00f5d4', 2.4);
             }
           }
         }
 
-        if (hitCar) {
-          cb.onDamage(hitCar, owner.id, lc.damage, lDirX * 7, lDirZ * 7);
-          cb.onExplosion(hitCar.x, hitCar.y + 1.1, hitCar.z, '#00f5d4', 2.8);
+        // Multi-layer Railgun Beam: crisp white-hot core + outer additive cyan sheath + muzzle energy rings
+        const beamGroup = new THREE.Group();
+        const muzzleX = owner.x + lDirX * muzzleOffset;
+        const muzzleZ = owner.z + lDirZ * muzzleOffset;
+        beamGroup.position.set(muzzleX, muzzleY, muzzleZ);
+        beamGroup.rotation.y = lc.lockedYaw;
+
+        const coreGeo = new THREE.CylinderGeometry(0.1, 0.1, beamLen, 8);
+        coreGeo.rotateX(Math.PI / 2);
+        const coreMat = new THREE.MeshBasicMaterial({
+          color: '#ffffff',
+          transparent: true,
+          opacity: 0.98,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+        coreMesh.position.z = beamLen * 0.5;
+        beamGroup.add(coreMesh);
+
+        const sheathGeo = new THREE.CylinderGeometry(0.32, 0.24, beamLen, 10);
+        sheathGeo.rotateX(Math.PI / 2);
+        const sheathMat = new THREE.MeshBasicMaterial({
+          color: '#00f5d4',
+          transparent: true,
+          opacity: 0.62,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const sheathMesh = new THREE.Mesh(sheathGeo, sheathMat);
+        sheathMesh.position.z = beamLen * 0.5;
+        beamGroup.add(sheathMesh);
+
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: '#7dd3fc',
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        for (const rz of [0.4, 2.2, 4.4]) {
+          const rMesh = new THREE.Mesh(this.beamPulseRingGeo, ringMat);
+          rMesh.position.z = rz;
+          beamGroup.add(rMesh);
         }
 
-        const beamGeo = new THREE.CylinderGeometry(0.26, 0.26, hitDist, 8);
-        beamGeo.rotateX(Math.PI / 2);
-        const beamMat = new THREE.MeshStandardMaterial({
-          color: '#ffffff',
-          emissive: '#00f5d4',
-          emissiveIntensity: 2.6,
-          transparent: true,
-          opacity: 0.96,
+        this.group.add(beamGroup);
+        this.beams.push({
+          group: beamGroup,
+          geos: [coreGeo, sheathGeo],
+          mats: [coreMat, sheathMat, ringMat],
+          life: 0.26,
+          maxLife: 0.26,
         });
-        const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-        beamMesh.position.set(
-          owner.x + lDirX * (hitDist * 0.5),
-          owner.y + 1.4,
-          owner.z + lDirZ * (hitDist * 0.5)
-        );
-        beamMesh.rotation.y = lc.lockedYaw;
-        this.group.add(beamMesh);
-        this.beams.push({ mesh: beamMesh, life: 0.25, maxLife: 0.25 });
+
+        cb.onMuzzleFlash(muzzleX, muzzleY, muzzleZ, lc.lockedYaw, '#00f5d4', 1.25);
         cb.onSound('shoot_laser');
       }
     }
 
-    // Update Laser Beams
+    // Update Laser Beams (snap-pinch radius + smooth fade)
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const b = this.beams[i];
       b.life -= dt;
       if (b.life <= 0) {
-        this.group.remove(b.mesh);
-        b.mesh.geometry.dispose();
-        (b.mesh.material as THREE.Material).dispose();
+        this.group.remove(b.group);
+        for (const g of b.geos) g.dispose();
+        for (const m of b.mats) m.dispose();
         this.beams.splice(i, 1);
       } else {
-        (b.mesh.material as THREE.MeshBasicMaterial).opacity = b.life / b.maxLife;
+        const t = b.life / b.maxLife; // 1 -> 0
+        const radial = Math.max(0.06, t * t * 1.15);
+        b.group.scale.set(radial, radial, 1);
+        (b.mats[0] as THREE.MeshBasicMaterial).opacity = Math.min(1, t * 1.4);
+        (b.mats[1] as THREE.MeshBasicMaterial).opacity = t * 0.62;
+        (b.mats[2] as THREE.MeshBasicMaterial).opacity = t * 0.85;
       }
     }
 
@@ -476,6 +748,8 @@ export class WeaponSystem {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
+      p.elapsed += dt;
+      p.trailTimer -= dt;
 
       // Homing missile steer
       if (p.kind === 'missile') {
@@ -496,10 +770,24 @@ export class WeaponSystem {
           p.vz = THREE.MathUtils.lerp(p.vz, desiredZ * 32, dt * 6);
           p.mesh.rotation.y = Math.atan2(p.vx, p.vz);
         }
+        if (p.trailTimer <= 0) {
+          p.trailTimer = 0.045;
+          cb.onTrail(p.x, p.y, p.z, '#ff9f1c', 0.34, 0.2, true);
+        }
       }
 
       if (p.kind === 'mortar') {
         p.vy -= PHYSICS.GRAVITY * dt;
+        if (p.trailTimer <= 0) {
+          p.trailTimer = 0.04;
+          cb.onTrail(p.x, p.y, p.z, '#ff7b00', 0.44, 0.24, true);
+          cb.onTrail(p.x, p.y, p.z, '#cbd5e1', 0.38, 0.34, false);
+        }
+      }
+
+      if (p.kind === 'bullet' && p.trailTimer <= 0) {
+        p.trailTimer = 0.032;
+        cb.onTrail(p.x, p.y, p.z, '#ffbe0b', 0.22, 0.12, true);
       }
 
       p.x += p.vx * dt;
@@ -507,15 +795,28 @@ export class WeaponSystem {
       p.z += p.vz * dt;
       p.mesh.position.set(p.x, p.y, p.z);
 
+      // Align mortar shell along its 3D parabolic flight vector
+      if (p.kind === 'mortar') {
+        p.mesh.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz);
+      }
+
+      // Animate expanding countdown telegraph fill for mortar & bomb
+      if (p.warningFill && p.flightTime && p.flightTime > 0) {
+        const progress = THREE.MathUtils.clamp(p.elapsed / p.flightTime, 0.08, 1.0);
+        p.warningFill.scale.setScalar(p.aoeRadius * progress);
+      }
+
       let remove = p.life <= 0;
 
-      // Wall bounce for bullets
+      // Wall bounce for bullets (with heading rotation update!)
       if (p.kind === 'bullet') {
+        let bounced = false;
         if (Math.abs(p.x) > ARENA.HALF_W - 0.5) {
           if (p.bouncesLeft > 0) {
             p.vx = -p.vx;
             p.x = Math.sign(p.x) * (ARENA.HALF_W - 0.6);
             p.bouncesLeft--;
+            bounced = true;
           } else {
             remove = true;
           }
@@ -525,15 +826,21 @@ export class WeaponSystem {
             p.vz = -p.vz;
             p.z = Math.sign(p.z) * (ARENA.HALF_D - 0.6);
             p.bouncesLeft--;
+            bounced = true;
           } else {
             remove = true;
           }
+        }
+        if (bounced) {
+          const newYaw = Math.atan2(p.vx, p.vz);
+          p.mesh.rotation.y = newYaw;
+          cb.onMuzzleFlash(p.x, p.y, p.z, newYaw, '#ffe066', 0.7);
         }
       }
 
       // Ground impact for Mortar & Bomb
       if ((p.kind === 'mortar' || p.kind === 'bomb') && p.y <= 0.25) {
-        cb.onExplosion(p.x, 0.2, p.z, p.kind === 'bomb' ? '#ff3b5c' : '#ff9f1c', p.aoeRadius * 1.4);
+        cb.onExplosion(p.x, 0.2, p.z, p.kind === 'bomb' ? '#ff3b5c' : '#ff9f1c', p.aoeRadius * 1.35);
         cb.onSound('explosion');
         for (const c of cars) {
           if (!c.alive || c.id === p.ownerId) continue;
@@ -563,6 +870,7 @@ export class WeaponSystem {
               p.ownerId = c.id;
               p.vx = -p.vx;
               p.vz = -p.vz;
+              p.mesh.rotation.y = Math.atan2(p.vx, p.vz);
               p.life = 1.0;
               break;
             }
@@ -579,12 +887,7 @@ export class WeaponSystem {
       }
 
       if (remove) {
-        this.group.remove(p.mesh);
-        (p.mesh.material as THREE.Material).dispose();
-        if (p.warningMesh) {
-          this.group.remove(p.warningMesh);
-          (p.warningMesh.material as THREE.Material).dispose();
-        }
+        this.disposeProjectile(p);
         this.projectiles.splice(i, 1);
       }
     }

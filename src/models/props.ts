@@ -70,14 +70,15 @@ export function createArenaProps(scene: THREE.Scene): ArenaProps {
   const bumperNeonMat = new THREE.MeshStandardMaterial({
     color: '#ff2a85',
     emissive: '#ff2a85',
-    emissiveIntensity: 1.6,
-    roughness: 0.2,
+    emissiveIntensity: 0.85,
+    roughness: 0.28,
   });
   const bumperCapMat = new THREE.MeshPhysicalMaterial({
     color: '#ffe066',
-    roughness: 0.25,
-    metalness: 0.1,
-    clearcoat: 0.9,
+    roughness: 0.34,
+    metalness: 0.14,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
   });
 
   const blobTex = createBlobShadowTexture();
@@ -129,9 +130,11 @@ export function createArenaProps(scene: THREE.Scene): ArenaProps {
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(b.radius * 0.5, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.MeshStandardMaterial({
-        color: '#00f5d4',
+        color: '#00d4bc',
         emissive: '#00f5d4',
-        emissiveIntensity: 1.2,
+        emissiveIntensity: 0.65,
+        roughness: 0.26,
+        metalness: 0.15,
       })
     );
     dome.position.y = 1.6;

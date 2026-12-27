@@ -140,12 +140,12 @@ export const CAR_SPECS: Record<CarTypeId, CarSpec> = {
     turnSpeed: 8.6,
     weaponName: 'Pulse Railgun',
     weaponDesc: 'Cấp 2: Rải mìn mini khi drift • Cấp 3: Dash điện khi Nitro',
-    weaponCooldown: 1.15,
-    weaponRange: 31,
-    weaponDamage: 22,
+    weaponCooldown: 0.9,
+    weaponRange: 37,
+    weaponDamage: 28,
     defaultColor: '#3a86ff',
     accentColor: '#00f5d4',
-    statBars: { hp: 2, speed: 5, power: 3, weight: 2 },
+    statBars: { hp: 2, speed: 5, power: 4, weight: 2 },
   },
 };
 

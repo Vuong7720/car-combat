@@ -473,7 +473,7 @@ export class MatchManager {
     // Weapons
     this.weapons.update(dt, this.cars, {
       onDamage: (victim, attackerId, dmg, kx, kz) => {
-        this.particles.emitSparks(victim.x, victim.y + 0.8, victim.z, 4, '#ff4d6d');
+        this.particles.emitSparks(victim.x, victim.y + 0.8, victim.z, 5, '#ff4d6d');
         this.damageCar(victim, attackerId, dmg, kx, kz, hud);
       },
       onExplosion: (x, y, z, color, scale) => {
@@ -482,6 +482,12 @@ export class MatchManager {
         if (Math.hypot(x - this.player.x, z - this.player.z) < 22) {
           this.addShake(0.45);
         }
+      },
+      onMuzzleFlash: (x, y, z, yaw, color, scale) => {
+        this.particles.emitMuzzleFlash(x, y, z, yaw, color, scale);
+      },
+      onTrail: (x, y, z, color, scale, life, additive) => {
+        this.particles.emitTrailPuff(x, y, z, color, scale, life, additive);
       },
       onSound: (kind) => {
         if (kind === 'shoot_bullet') this.audio.playBullet();

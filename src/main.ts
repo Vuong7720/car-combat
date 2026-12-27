@@ -55,7 +55,7 @@ function setPreviewCar(type: CarTypeId) {
   const spec = CAR_SPECS[type];
   previewRig = buildChibiCar(type, spec.defaultColor, spec.accentColor, '01');
   previewRig.root.position.set(0, 0, 0);
-  previewRig.root.scale.setScalar(1.65);
+  previewRig.root.scale.setScalar(1.38);
   gfx.scene.add(previewRig.root);
 }
 
@@ -159,8 +159,8 @@ function animate(now: number) {
       previewRig.root.rotation.y = menuElapsed * 0.65;
       previewRig.updateVisuals(dt, menuElapsed, 10, 0, false, 0);
     }
-    gfx.camera.position.lerp(new THREE.Vector3(0, 6.2, 13.5), dt * 4);
-    camLook.lerp(new THREE.Vector3(0, 1.4, 0), dt * 4);
+    gfx.camera.position.lerp(new THREE.Vector3(0, 5.4, 12.2), dt * 4);
+    camLook.lerp(new THREE.Vector3(0, 1.15, 0), dt * 4);
     gfx.camera.lookAt(camLook);
     gfx.updateShadowTarget(0, 0);
   } else if (mode === 'playing' && hud) {

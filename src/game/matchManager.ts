@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import {
   BOT_PROFILES,
+  BOUNTY,
   CAR_SPECS,
   CarTypeId,
   MATCH,
+  OVERDRIVE,
   PHYSICS,
   POWERUP_INFO,
   UPGRADE_OPTIONS,
@@ -162,9 +164,11 @@ export class MatchManager {
       spawnShieldTimer: MATCH.SPAWN_SHIELD,
       hitFlashTimer: 0,
       stunTimer: 0,
+      slowTimer: 0,
       fireCooldown: 0,
       mineCooldown: 0,
       sawTickCooldown: 0,
+      arcPulseCooldown: 0,
       dashCooldown: 0,
       giantTimer: 0,
       reflectTimer: 0,
@@ -173,6 +177,12 @@ export class MatchManager {
       kills: 0,
       deaths: 0,
       score: 0,
+      cores: 0,
+      bankedCores: 0,
+      onOverdriveLane: false,
+      isUsingNitro: false,
+      extractProgress: 0,
+      coreScoreAccum: 0,
       lastDamagedBy: new Map(),
       aiStuckTimer: 0,
       aiReverseTimer: 0,
@@ -191,6 +201,20 @@ export class MatchManager {
   private applyUpgrade(car: CarEntity, opt: UpgradeOption) {
     if (opt.id === 'weapon_up') {
       car.weaponLevel = Math.min(3, car.weaponLevel + 1);
+      car.rig.setWeaponLevel(car.weaponLevel);
+      this.particles.emitShockwaveRing(car.x, car.y + 0.5, car.z, '#ffe066', 9.0);
+      this.particles.emitConfetti(car.x, car.y + 0.8, car.z, 18);
+      if (car.isPlayer) {
+        const tierName = car.spec.tierNames[car.weaponLevel - 1];
+        this.floatingUI.spawnPopup(
+          `TIẾN HÓA CẤP ${car.weaponLevel}: ${tierName.toUpperCase()}!`,
+          car.x,
+          car.y + 1.4,
+          car.z,
+          '#ffe066',
+          1.35
+        );
+      }
     } else if (opt.id === 'max_hp') {
       car.maxHp = Math.round(car.maxHp * 1.22);
       car.hp = Math.min(car.maxHp, car.hp + car.maxHp * 0.45);
@@ -219,8 +243,24 @@ export class MatchManager {
       car.level++;
       car.nextLevelXp = Math.round(car.nextLevelXp * 1.35);
 
-      // Pick 3 random upgrade cards
-      const shuffled = [...UPGRADE_OPTIONS].sort(() => Math.random() - 0.5).slice(0, 3);
+      // Pick 3 random upgrade cards (exclude weapon_up once maxed at Lv3, customize title/desc for car's next tier!)
+      const pool = (
+        car.weaponLevel >= 3
+          ? UPGRADE_OPTIONS.filter((u) => u.id !== 'weapon_up')
+          : UPGRADE_OPTIONS
+      ).map((u) => {
+        if (u.id === 'weapon_up' && car.weaponLevel < 3) {
+          const nextLv = car.weaponLevel + 1;
+          return {
+            ...u,
+            badge: `TIẾN HÓA CẤP ${nextLv}`,
+            title: car.spec.tierNames[nextLv - 1],
+            desc: car.spec.tierDescs[nextLv - 1],
+          };
+        }
+        return u;
+      });
+      const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
       if (car.isPlayer) {
         this.audio.playLevelUp();
         this.floatingUI.spawnPopup('LEVEL UP!', car.x, car.y + 1.0, car.z, '#ffe066', 1.25);
@@ -290,6 +330,16 @@ export class MatchManager {
     this.audio.playCrowdCheer();
     this.arena.triggerCheer(2.6);
 
+    // Drop 70% of carried Bounty Cores on death (min 1 if carrying any)
+    const prevVictimCores = victim.cores;
+    let droppedCores = 0;
+    if (prevVictimCores > 0) {
+      droppedCores = Math.max(1, Math.round(prevVictimCores * BOUNTY.CORE_DROP_RATIO));
+      victim.cores = 0;
+      victim.extractProgress = 0;
+      this.powerups.spawnCores(victim.x, victim.z, droppedCores);
+    }
+
     if (victim.isPlayer || Math.hypot(victim.x - this.player.x, victim.z - this.player.z) < 25) {
       this.addShake(0.75);
     }
@@ -310,11 +360,28 @@ export class MatchManager {
     if (killer && killer.id !== victim.id) {
       killer.kills++;
       killer.score += MATCH.KILL_SCORE;
-      this.killFeed.unshift({
-        text: `${killer.name} hạ gục ${victim.name}`,
-        color: killer.color,
-        timeLeft: 4.5,
-      });
+      // Award Bounty Cores + small Kill Sustain heal (+15% HP)
+      const addedCores = Math.min(BOUNTY.MAX_CORES - killer.cores, BOUNTY.KILL_CORES);
+      killer.cores += addedCores;
+      killer.hp = Math.min(killer.maxHp, killer.hp + killer.maxHp * 0.15);
+
+      if (prevVictimCores >= BOUNTY.MOST_WANTED_MIN_CORES) {
+        hud.showAnnouncement(
+          `CHẶN ĐẦU THÀNH CÔNG! ${killer.name} HẠ ${victim.name} (RƠI ${droppedCores} LÕI)`,
+          2.8
+        );
+        this.killFeed.unshift({
+          text: `${killer.name} chặn đầu ${victim.name} (rơi ${droppedCores} Lõi!)`,
+          color: '#ffe066',
+          timeLeft: 5.0,
+        });
+      } else {
+        this.killFeed.unshift({
+          text: `${killer.name} hạ gục ${victim.name} (+${addedCores} Lõi)`,
+          color: killer.color,
+          timeLeft: 4.5,
+        });
+      }
     } else {
       this.killFeed.unshift({
         text: `${victim.name} nổ tung bởi Đấu Trường!`,
@@ -360,6 +427,7 @@ export class MatchManager {
     car.alive = true;
     car.spawnShieldTimer = MATCH.SPAWN_SHIELD;
     car.stunTimer = 0;
+    car.slowTimer = 0;
     car.giantTimer = 0;
     car.reflectTimer = 0;
     car.bombRainTimer = 0;
@@ -370,6 +438,7 @@ export class MatchManager {
   update(
     dt: number,
     hud: HUDController,
+    camera: THREE.PerspectiveCamera,
     autoAim: boolean,
     onMatchEnd: () => void
   ) {
@@ -379,9 +448,9 @@ export class MatchManager {
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     this.screenShake = Math.max(0, this.screenShake - dt * 2.8);
 
-    if (this.timeRemaining <= MATCH.SUDDEN_DEATH_TIME && !this.suddenDeathAnnounced) {
+    if (this.timeRemaining <= MATCH.FINAL_OVERDRIVE_TIME && !this.suddenDeathAnnounced) {
       this.suddenDeathAnnounced = true;
-      hud.showAnnouncement('30 GIÂY CUỐI — VÒNG BO THU HẸP!', 3.2);
+      hud.showAnnouncement('30 GIÂY CUỐI — FINAL OVERDRIVE: MỞ CẢ 2 TRẠM & x2 ĐIỂM NỘP LÕI!', 3.6);
     }
 
     if (this.timeRemaining <= 0) {
@@ -407,13 +476,45 @@ export class MatchManager {
       }
     }
 
+    // Passive Bounty Core score (+15 pts/sec per carried core) & identify Most Wanted
+    let mostWanted: CarEntity | null = null;
+    for (const car of this.cars) {
+      if (!car.alive) continue;
+      if (car.cores > 0) {
+        car.coreScoreAccum += car.cores * BOUNTY.CORE_SCORE_PER_SEC * dt;
+        if (car.coreScoreAccum >= 1) {
+          const pts = Math.floor(car.coreScoreAccum);
+          car.score += pts;
+          car.coreScoreAccum -= pts;
+        }
+      }
+      if (
+        car.cores >= BOUNTY.MOST_WANTED_MIN_CORES &&
+        (!mostWanted || car.cores > mostWanted.cores)
+      ) {
+        mostWanted = car;
+      }
+    }
+    const mostWantedId = mostWanted ? mostWanted.id : null;
+
     // AI Bot Decisions
-    const ringRadius = this.hazards.getRingRadius(this.timeRemaining);
     const crateAvail = this.powerups.isCrateAvailable();
     const xpOrbs = this.powerups.getOrbPositions();
+    const coreOrbs = this.powerups.getCorePositions();
+    const extractionZones = this.powerups.getActiveExtractionZones();
     for (const car of this.cars) {
       if (!car.isPlayer) {
-        updateBotAI(car, this.cars, this.props.electricTraps, xpOrbs, crateAvail, ringRadius, dt);
+        updateBotAI(
+          car,
+          this.cars,
+          this.props.electricTraps,
+          xpOrbs,
+          coreOrbs,
+          crateAvail,
+          extractionZones,
+          mostWantedId,
+          dt
+        );
       }
     }
 
@@ -441,24 +542,61 @@ export class MatchManager {
           this.particles.emitSkidMark(car.x, car.z, car.yaw);
         }
       },
+      onNitroAbility: (car) => {
+        if (car.spec.id === 'tank') {
+          // Tank Lv3: Nitro Shockwave blast
+          car.dashCooldown = 2.6;
+          this.particles.emitShockwaveRing(car.x, 0.3, car.z, '#ff9f1c', 13);
+          this.audio.playExplosion();
+          if (car.isPlayer) this.addShake(0.45);
+          for (const other of this.cars) {
+            if (other.id === car.id || !other.alive) continue;
+            const dx = other.x - car.x;
+            const dz = other.z - car.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 13 && d > 0.01) {
+              this.damageCar(other, car.id, 26, (dx / d) * 24, (dz / d) * 24, hud);
+            }
+          }
+        } else if (car.spec.id === 'rc') {
+          // RC Lv3: Electric Dash burst
+          car.dashCooldown = 2.2;
+          const fx = Math.sin(car.yaw);
+          const fz = Math.cos(car.yaw);
+          car.vx += fx * 26;
+          car.vz += fz * 26;
+          this.particles.emitShockwaveRing(car.x, 0.4, car.z, '#00f5d4', 7.5);
+          this.audio.playLaser();
+          for (const other of this.cars) {
+            if (other.id === car.id || !other.alive) continue;
+            const d = Math.hypot(other.x - car.x, other.z - car.z);
+            if (d < 6.5) {
+              other.stunTimer = Math.max(other.stunTimer, 0.55);
+              this.damageCar(other, car.id, 24, fx * 14, fz * 14, hud);
+            }
+          }
+        }
+      },
       onCarCollide: (a, b, impactSpeed, x, z) => {
         this.particles.emitSparks(x, 0.9, z, 8, '#ffe066');
         if (a.isPlayer || b.isPlayer) {
           this.audio.playCrash();
           this.addShake(Math.min(0.45, impactSpeed * 0.015));
         }
-        // Ramming damage
+        // Ramming damage (boosted by Nitro charge trade-off)
         const speedFactor = Math.min(2.2, impactSpeed / 14);
         const aRamDmg =
           PHYSICS.RAM_BASE_DAMAGE *
           speedFactor *
           a.ramBonus *
+          (a.isUsingNitro ? OVERDRIVE.NITRO_RAM_MULT : 1) *
           (a.giantTimer > 0 ? 2.1 : 1) *
           (a.spec.id === 'tank' && a.weaponLevel >= 2 ? 1.45 : 1);
         const bRamDmg =
           PHYSICS.RAM_BASE_DAMAGE *
           speedFactor *
           b.ramBonus *
+          (b.isUsingNitro ? OVERDRIVE.NITRO_RAM_MULT : 1) *
           (b.giantTimer > 0 ? 2.1 : 1) *
           (b.spec.id === 'tank' && b.weaponLevel >= 2 ? 1.45 : 1);
 
@@ -498,10 +636,9 @@ export class MatchManager {
       },
     });
 
-    // Hazards
+    // Hazards (Spring Pads & Electric Traps — no shrinking ring!)
     this.hazards.update(
       dt,
-      this.timeRemaining,
       this.cars,
       this.props.springPads,
       this.props.electricTraps,
@@ -514,20 +651,73 @@ export class MatchManager {
           this.particles.emitSparks(car.x, 0.8, car.z, 12, '#00f5d4');
           this.damageCar(car, null, 22, 0, 0, hud);
         },
-        onRingDamage: (car, dmg) => {
-          this.damageCar(car, null, dmg, 0, 0, hud);
-        },
       }
     );
 
-    // Powerups & XP
-    this.powerups.update(dt, this.elapsed, this.cars, {
+    // Powerups, Bounty Cores, Extraction Zones & XP
+    const isFinalOverdrive = this.timeRemaining <= MATCH.FINAL_OVERDRIVE_TIME;
+    this.powerups.update(dt, this.elapsed, this.timeRemaining, this.cars, {
       onXPPickup: (car, amt) => this.giveXP(car, amt, hud),
-      onPowerupSpawnSoon: () => hud.showAnnouncement('THÙNG QUÀ SẮP RƠI GIỮA SÂN!', 2.6),
+      onCorePickup: (car) => {
+        if (car.cores < BOUNTY.MAX_CORES) {
+          car.cores++;
+          if (car.isPlayer) {
+            this.audio.playLevelUp();
+            this.floatingUI.spawnPopup('+1 LÕI!', car.x, car.y + 1.0, car.z, '#00f5d4', 1.15);
+          }
+        }
+      },
+      onExtractionOpen: (label, duration) => {
+        hud.showAnnouncement(`TRẠM THU HỒI MỞ: ${label} (${duration}s) — MANG LÕI VỀ NỘP!`, 3.0);
+      },
+      onExtractTick: (car, ratio) => {
+        if (car.isPlayer) {
+          this.audio.playExtractTick(ratio);
+        }
+      },
+      onExtractComplete: (car) => {
+        const count = car.cores;
+        if (count <= 0) return;
+        const comboBonus = count >= BOUNTY.CORE_COMBO_THRESHOLD ? BOUNTY.CORE_COMBO_BONUS : 0;
+        const overdriveMult = isFinalOverdrive ? 2 : 1;
+        const bankedScore = (count * BOUNTY.CORE_BANK_VALUE + comboBonus) * overdriveMult;
+        car.score += bankedScore;
+        car.bankedCores += count;
+        car.cores = 0;
+        car.hp = Math.min(car.maxHp, car.hp + car.maxHp * BOUNTY.EXTRACTION_HEAL_RATIO);
+
+        this.particles.emitConfetti(car.x, car.y, car.z, 24);
+        this.floatingUI.spawnPopup(
+          `+${bankedScore} ĐIỂM${overdriveMult > 1 ? ' (x2!)' : '!'}`,
+          car.x,
+          car.y + 1.2,
+          car.z,
+          '#00f5d4',
+          1.45
+        );
+        if (car.isPlayer) {
+          this.audio.playBankSuccess();
+          hud.showAnnouncement(
+            `NỘP THÀNH CÔNG ${count} LÕI (+${bankedScore} ĐIỂM${overdriveMult > 1 ? ' x2' : ''} & +40% HP)!`,
+            2.8
+          );
+        }
+        this.killFeed.unshift({
+          text: `${car.name} nộp ${count} Lõi (+${bankedScore} điểm)`,
+          color: '#00f5d4',
+          timeLeft: 4.5,
+        });
+      },
+      onPowerupSpawnSoon: () => hud.showAnnouncement('THÙNG LÕI SẮP RƠI GIỮA SÂN!', 2.6),
       onPowerupSpawned: () => {},
       onPowerupPickup: (car, type) => {
         const info = POWERUP_INFO[type];
-        hud.showAnnouncement(`${car.name} NHẬN: ${info.label}`, 2.4);
+        const addedCores = Math.min(BOUNTY.MAX_CORES - car.cores, BOUNTY.CRATE_CORES);
+        car.cores += addedCores;
+        hud.showAnnouncement(
+          `${car.name} NHẬN: ${info.label}${addedCores > 0 ? ` (+${addedCores} LÕI)` : ''}`,
+          2.4
+        );
         this.audio.playLevelUp();
       },
       onSpawnBomb: (ownerId, bx, bz) => this.weapons.spawnBombDrop(ownerId, bx, bz),
@@ -545,10 +735,16 @@ export class MatchManager {
     });
 
     // Update Arena, Props, Particles, FloatingUI, Audio, LED Board, HUD
+    const activeExtracts = this.powerups.getActiveExtractionZones();
     this.props.update(dt, this.elapsed);
-    this.arena.update(dt, this.elapsed, this.powerups.getCountdown());
+    this.arena.update(
+      dt,
+      this.elapsed,
+      this.powerups.getCountdown(),
+      mostWanted ? mostWanted.color : null
+    );
     this.particles.update(dt);
-    this.floatingUI.update(dt, this.elapsed, this.cars, this.player);
+    this.floatingUI.update(dt, this.elapsed, this.cars, this.player, mostWantedId);
 
     const pSpd = Math.hypot(this.player.vx, this.player.vz);
     this.audio.updateEngine(this.player.alive, pSpd, this.player.input.nitro);
@@ -557,7 +753,15 @@ export class MatchManager {
     const leader = sorted[0];
     const sec = Math.max(0, Math.ceil(this.timeRemaining));
     const timeStr = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-    this.arena.ledBoard.update(timeStr, leader.name, leader.kills, sec <= 30);
+    const ledBanner =
+      sec <= MATCH.FINAL_OVERDRIVE_TIME
+        ? 'FINAL OVERDRIVE — CẢ 2 TRẠM MỞ & x2 ĐIỂM!'
+        : mostWanted
+        ? `TRUY NÃ: ${mostWanted.name} (${mostWanted.cores} LÕI)`
+        : activeExtracts.length > 0
+        ? `TRẠM THU HỒI MỞ: ${activeExtracts[0].label}`
+        : 'APEX BOUNTY CIRCUIT LIVE';
+    this.arena.ledBoard.update(timeStr, leader.name, leader.score, sec <= MATCH.FINAL_OVERDRIVE_TIME, ledBanner);
 
     hud.update(
       this.player,
@@ -565,7 +769,9 @@ export class MatchManager {
       this.timeRemaining,
       this.killFeed,
       this.powerups.isCrateAvailable(),
-      ringRadius,
+      activeExtracts,
+      mostWanted,
+      camera,
       autoAim,
       this.audio.isMuted()
     );

@@ -291,7 +291,13 @@ export function createSoftParticleTexture(): THREE.CanvasTexture {
 
 export interface LEDBoardController {
   texture: THREE.CanvasTexture;
-  update: (timeStr: string, leaderName: string, leaderKills: number, urgent: boolean) => void;
+  update: (
+    timeStr: string,
+    leaderName: string,
+    leaderScore: number,
+    urgent: boolean,
+    statusBanner?: string
+  ) => void;
 }
 
 export function createLEDBoardTexture(): LEDBoardController {
@@ -306,8 +312,15 @@ export function createLEDBoardTexture(): LEDBoardController {
 
   let lastKey = '';
 
-  const update = (timeStr: string, leaderName: string, leaderKills: number, urgent: boolean) => {
-    const key = `${timeStr}|${leaderName}|${leaderKills}|${urgent}`;
+  const update = (
+    timeStr: string,
+    leaderName: string,
+    leaderScore: number,
+    urgent: boolean,
+    statusBanner?: string
+  ) => {
+    const banner = statusBanner || (urgent ? 'SUDDEN DEATH — VÒNG BO THU HẸP!' : 'APEX BOUNTY CIRCUIT LIVE');
+    const key = `${timeStr}|${leaderName}|${leaderScore}|${urgent}|${banner}`;
     if (key === lastKey) return;
     lastKey = key;
 
@@ -332,24 +345,24 @@ export function createLEDBoardTexture(): LEDBoardController {
 
     // Top banner
     ctx.fillStyle = urgent ? '#ff3b5c' : '#ffe066';
-    ctx.font = '800 22px Fredoka, Nunito, sans-serif';
+    ctx.font = '800 20px Fredoka, Nunito, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(urgent ? 'SUDDEN DEATH — VÒNG BO THU HẸP!' : 'CHIBI CAR ARENA LIVE', w / 2, 36);
+    ctx.fillText(banner, w / 2, 36);
 
     // Timer
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 54px Fredoka, Nunito, sans-serif';
-    ctx.fillText(timeStr, 130, 112);
+    ctx.fillText(timeStr, 128, 112);
 
     // Leader
     ctx.textAlign = 'left';
     ctx.fillStyle = '#8be9fd';
-    ctx.font = '800 20px Nunito, sans-serif';
-    ctx.fillText('DẪN ĐẦU:', 245, 82);
+    ctx.font = '800 19px Nunito, sans-serif';
+    ctx.fillText('DẪN ĐẦU:', 242, 82);
 
     ctx.fillStyle = '#ffe066';
-    ctx.font = '900 28px Fredoka, Nunito, sans-serif';
-    ctx.fillText(`${leaderName} (${leaderKills} KO)`, 245, 118);
+    ctx.font = '900 26px Fredoka, Nunito, sans-serif';
+    ctx.fillText(`${leaderName} (${leaderScore})`, 242, 118);
 
     texture.needsUpdate = true;
   };

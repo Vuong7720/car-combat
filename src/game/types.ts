@@ -48,9 +48,11 @@ export interface CarEntity {
   spawnShieldTimer: number;
   hitFlashTimer: number;
   stunTimer: number;
+  slowTimer: number;
   fireCooldown: number;
   mineCooldown: number;
   sawTickCooldown: number;
+  arcPulseCooldown: number;
   dashCooldown: number;
 
   // Powerups
@@ -59,10 +61,16 @@ export interface CarEntity {
   bombRainTimer: number;
   bombTickTimer: number;
 
-  // Scoreboard
+  // Scoreboard & Bounty Core
   kills: number;
   deaths: number;
   score: number;
+  cores: number;
+  bankedCores: number;
+  onOverdriveLane: boolean;
+  isUsingNitro: boolean;
+  extractProgress: number;
+  coreScoreAccum: number;
   lastDamagedBy: Map<string, number>; // attackerId -> matchElapsed when hit
 
   // AI state

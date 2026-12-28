@@ -80,28 +80,30 @@ export class FloatingUISystem {
     return entry;
   }
 
-  private redrawPlate(entry: NameplateEntry, car: CarEntity) {
+  private redrawPlate(entry: NameplateEntry, car: CarEntity, isMostWanted: boolean) {
     const hpInt = Math.max(0, Math.ceil(car.hp));
     const maxHpInt = Math.round(car.maxHp);
-    const key = `${car.name}|${car.level}|${hpInt}/${maxHpInt}|${car.giantTimer > 0}`;
+    const key = `${car.name}|${car.level}|${hpInt}/${maxHpInt}|${car.giantTimer > 0}|${car.cores}|${isMostWanted}`;
     if (key === entry.lastKey) return;
     entry.lastKey = key;
 
     const { ctx, canvas } = entry;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Name & Level badge
-    ctx.font = '900 22px Fredoka, Nunito, sans-serif';
+    // Name, Level & Core Bounty badge
+    ctx.font = '900 20px Fredoka, Nunito, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = `Lv.${car.level} ${car.name}`;
+    const crown = isMostWanted ? '★ ' : '';
+    const coreTag = car.cores > 0 ? ` [${car.cores} LÕI]` : '';
+    const label = `${crown}Lv.${car.level} ${car.name}${coreTag}`;
 
     // Crisp dark outline
     ctx.lineWidth = 6;
     ctx.strokeStyle = 'rgba(12, 18, 36, 0.92)';
     ctx.strokeText(label, 128, 22);
 
-    ctx.fillStyle = car.isPlayer ? '#ffe066' : '#ffffff';
+    ctx.fillStyle = isMostWanted ? '#ff4d6d' : car.isPlayer ? '#ffe066' : '#ffffff';
     ctx.fillText(label, 128, 22);
 
     // HP Bar track
@@ -174,13 +176,19 @@ export class FloatingUISystem {
     });
   }
 
-  update(dt: number, elapsed: number, cars: CarEntity[], player: CarEntity) {
+  update(
+    dt: number,
+    elapsed: number,
+    cars: CarEntity[],
+    player: CarEntity,
+    mostWantedId: string | null = null
+  ) {
     // Update Nameplates
     for (const car of cars) {
       const entry = this.getOrCreatePlate(car);
       entry.sprite.visible = car.alive;
       if (!car.alive) continue;
-      this.redrawPlate(entry, car);
+      this.redrawPlate(entry, car, car.id === mostWantedId);
       const giantOffset = car.giantTimer > 0 ? 1.8 : 0;
       entry.sprite.position.set(car.x, car.y + 3.8 + giantOffset, car.z);
     }

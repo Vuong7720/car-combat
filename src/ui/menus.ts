@@ -22,11 +22,12 @@ export function renderStartMenu(
     <div class="menu-overlay">
       <div class="menu-header">
         <div>
-          <div class="game-title">APEX ARENA 3D</div>
-          <div class="game-subtitle">Đấu Trường Xe Chiến Đấu eSports • PBR & 3D Studio</div>
+          <div class="game-title">APEX BOUNTY CIRCUIT</div>
+          <div class="game-subtitle">Đấu Trường Săn Lõi Năng Lượng • Đường Nhựa Overdrive & Trạm Thu Hồi</div>
         </div>
-        <div class="chibi-panel" style="padding: 10px 16px; font-size: 0.8rem; color: #cbd5e1;">
-          <b>WASD / Mũi tên</b>: Lái xe &nbsp;•&nbsp; <b>Space</b>: Nitro &nbsp;•&nbsp; <b>Chuột trái / Auto-Aim</b>: Bắn
+        <div class="chibi-panel" style="padding: 10px 16px; font-size: 0.8rem; color: #cbd5e1; max-width: 520px; line-height: 1.45;">
+          <b>WASD</b>: Lái & Drift nạp Nitro &nbsp;•&nbsp; <b>Space</b>: Nitro Lao Đâm (tăng húc, khóa súng)<br/>
+          <span style="color:#00f5d4;">Hạ địch/Ăn thùng nhận <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Thu Hồi Tây/Đông</b> nộp chốt điểm!</span>
         </div>
       </div>
 
@@ -99,6 +100,7 @@ export function renderEndScreen(
               <th>Hạng</th>
               <th>Tay Đua</th>
               <th>Dòng Xe</th>
+              <th>Lõi Nộp</th>
               <th>Kills</th>
               <th>Điểm</th>
             </tr>
@@ -111,6 +113,7 @@ export function renderEndScreen(
                 <td>#${i + 1}</td>
                 <td style="color: ${c.color}; font-weight: 800;">${c.name}${c.isPlayer ? ' (Bạn)' : ''}</td>
                 <td style="font-size: 0.82rem; color: #cbd5e1;">${c.spec.name}</td>
+                <td style="color: #00f5d4; font-weight: 800;">${c.bankedCores}</td>
                 <td>${c.kills}</td>
                 <td style="color: #ffe066; font-weight: 800;">${c.score}</td>
               </tr>

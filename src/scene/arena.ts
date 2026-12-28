@@ -27,7 +27,7 @@ export interface ArenaVisuals {
   ledBoard: LEDBoardController;
   centerRingMesh: THREE.Mesh;
   triggerCheer: (duration?: number) => void;
-  update: (dt: number, elapsed: number, powerupCountdown: number) => void;
+  update: (dt: number, elapsed: number, powerupCountdown: number, mostWantedColor?: string | null) => void;
 }
 
 export function createArena(scene: THREE.Scene): ArenaVisuals {
@@ -295,7 +295,24 @@ export function createArena(scene: THREE.Scene): ArenaVisuals {
     flashTimer = Math.max(flashTimer, duration);
   };
 
-  const update = (dt: number, elapsed: number, powerupCountdown: number) => {
+  const defaultNeonColor = new THREE.Color('#38bdf8');
+  const targetNeonColor = new THREE.Color('#38bdf8');
+
+  const update = (
+    dt: number,
+    elapsed: number,
+    powerupCountdown: number,
+    mostWantedColor?: string | null
+  ) => {
+    // Tint perimeter LED wall to the Most Wanted carrier's color
+    if (mostWantedColor) {
+      targetNeonColor.set(mostWantedColor);
+    } else {
+      targetNeonColor.copy(defaultNeonColor);
+    }
+    neonMat.color.lerp(targetNeonColor, Math.min(1, dt * 4));
+    neonMat.emissive.lerp(targetNeonColor, Math.min(1, dt * 4));
+
     // Stadium neon pulse on KO celebration
     if (flashTimer > 0) {
       flashTimer = Math.max(0, flashTimer - dt);
@@ -303,7 +320,7 @@ export function createArena(scene: THREE.Scene): ArenaVisuals {
       neonMat.emissiveIntensity = pulse;
       accentStripMat.emissiveIntensity = pulse;
     } else {
-      neonMat.emissiveIntensity = 0.92;
+      neonMat.emissiveIntensity = mostWantedColor ? 1.15 : 0.92;
       accentStripMat.emissiveIntensity = 0.82;
     }
 

@@ -1,4 +1,6 @@
-import { ARENA, POWERUP_INFO, UpgradeOption } from '../config/constants';
+import * as THREE from 'three';
+import { ARENA, BOUNTY, POWERUP_INFO, UpgradeOption } from '../config/constants';
+import { ActiveExtractionZone } from '../game/powerups';
 import { CarEntity, KillFeedItem } from '../game/types';
 
 export interface HUDController {
@@ -8,7 +10,9 @@ export interface HUDController {
     timeRemaining: number,
     killFeed: KillFeedItem[],
     crateAvailable: boolean,
-    ringRadius: number,
+    extractionZones: ActiveExtractionZone[],
+    mostWanted: CarEntity | null,
+    camera: THREE.PerspectiveCamera,
     autoAim: boolean,
     muted: boolean
   ) => void;
@@ -23,17 +27,24 @@ export function createHUD(
   onToggleAutoAim: () => void
 ): HUDController {
   root.innerHTML = `
+    <div id="hud-indicators" class="offscreen-indicators"></div>
+
     <div class="chibi-panel hud-top-center">
       <div class="hud-metric">
         <div class="hud-metric-label">Hạng</div>
-        <div id="hud-rank" class="hud-metric-val">#1 / 7</div>
+        <div id="hud-rank" class="hud-metric-val">#1 / 8</div>
       </div>
       <div class="hud-divider"></div>
       <div id="hud-timer" class="hud-timer">03:00</div>
       <div class="hud-divider"></div>
       <div class="hud-metric">
-        <div class="hud-metric-label">Hạ gục</div>
-        <div id="hud-kills" class="hud-metric-val">0</div>
+        <div class="hud-metric-label">Điểm</div>
+        <div id="hud-score" class="hud-metric-val">0</div>
+      </div>
+      <div class="hud-divider"></div>
+      <div class="hud-metric">
+        <div class="hud-metric-label">Lõi Đang Ôm</div>
+        <div id="hud-cores" class="hud-metric-val" style="color: #00f5d4;">0 / 5</div>
       </div>
     </div>
 
@@ -47,6 +58,13 @@ export function createHUD(
 
     <div id="hud-banner" class="center-banner" style="display: none;"></div>
 
+    <div id="hud-extract-bar" class="chibi-panel extract-progress-panel" style="display: none;">
+      <div id="hud-extract-label" class="extract-label">ĐANG CHUYỂN LÕI... GIỮ VỊ TRÍ!</div>
+      <div class="bar-track" style="height: 12px;">
+        <div id="hud-extract-fill" class="bar-fill extract-fill" style="width: 0%"></div>
+      </div>
+    </div>
+
     <div id="hud-respawn" class="chibi-panel respawn-banner" style="display: none;">
       <div style="font-size: 0.9rem; color: #ff4d6d; font-weight: 800;">XE ĐÃ NỔ TUNG!</div>
       <div id="hud-respawn-time" style="font-family: Fredoka, sans-serif; font-size: 2rem; color: #ffe066;">2.5s</div>
@@ -59,13 +77,14 @@ export function createHUD(
     </div>
 
     <div class="chibi-panel hud-bottom-right">
+      <div id="hud-overdrive-badge" class="overdrive-badge" style="display: none;">OVERDRIVE LANE +30% TỐC ĐỘ • 2x NITRO</div>
       <div id="hud-powerup-badge" style="display: none; font-size: 0.78rem; font-weight: 900; color: #ffe066; text-align: center; background: rgba(255,59,92,0.35); border-radius: 8px; padding: 3px 8px;"></div>
       <div class="bar-wrap">
         <div class="bar-header"><span>MÁU (HP)</span><span id="hud-hp-text">100 / 100</span></div>
         <div class="bar-track"><div id="hud-hp-fill" class="bar-fill hp-fill" style="width: 100%"></div></div>
       </div>
       <div class="bar-wrap">
-        <div class="bar-header"><span>NITRO (Space)</span><span id="hud-nitro-text">100%</span></div>
+        <div class="bar-header"><span>NITRO (Space: Lao Đâm)</span><span id="hud-nitro-text">100%</span></div>
         <div class="bar-track"><div id="hud-nitro-fill" class="bar-fill nitro-fill" style="width: 100%"></div></div>
       </div>
       <div class="bar-wrap">
@@ -75,11 +94,17 @@ export function createHUD(
     </div>
   `;
 
+  const indicatorsEl = root.querySelector('#hud-indicators') as HTMLElement;
   const rankEl = root.querySelector('#hud-rank')!;
   const timerEl = root.querySelector('#hud-timer')!;
-  const killsEl = root.querySelector('#hud-kills')!;
+  const scoreEl = root.querySelector('#hud-score')!;
+  const coresEl = root.querySelector('#hud-cores') as HTMLElement;
   const feedEl = root.querySelector('#hud-killfeed')!;
   const bannerEl = root.querySelector('#hud-banner') as HTMLElement;
+  const extractPanelEl = root.querySelector('#hud-extract-bar') as HTMLElement;
+  const extractLabelEl = root.querySelector('#hud-extract-label')!;
+  const extractFillEl = root.querySelector('#hud-extract-fill') as HTMLElement;
+  const overdriveBadgeEl = root.querySelector('#hud-overdrive-badge') as HTMLElement;
   const respawnEl = root.querySelector('#hud-respawn') as HTMLElement;
   const respawnTimeEl = root.querySelector('#hud-respawn-time')!;
   const upgradesEl = root.querySelector('#hud-upgrades') as HTMLElement;
@@ -159,21 +184,126 @@ export function createHUD(
     }, 10000);
   };
 
+  const projVec = new THREE.Vector3();
+
+  const renderOffscreenArrows = (
+    camera: THREE.PerspectiveCamera,
+    targets: { x: number; z: number; label: string; color: string }[]
+  ) => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const padX = 76;
+    const padY = 86;
+    let html = '';
+
+    for (const t of targets) {
+      projVec.set(t.x, 1.5, t.z).project(camera);
+      const isBehind = projVec.z > 1;
+      let sx = (projVec.x * 0.5 + 0.5) * w;
+      let sy = (-projVec.y * 0.5 + 0.5) * h;
+
+      if (!isBehind && sx > 40 && sx < w - 40 && sy > 40 && sy < h - 40) {
+        continue; // Already visible on screen
+      }
+
+      if (isBehind) {
+        sx = w - sx;
+        sy = h - sy;
+      }
+
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const dx = sx - cx;
+      const dy = sy - cy;
+      const angle = Math.atan2(dy, dx);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const maxX = cx - padX;
+      const maxY = cy - padY;
+      const scale = Math.min(
+        Math.abs(cos) > 0.001 ? maxX / Math.abs(cos) : Infinity,
+        Math.abs(sin) > 0.001 ? maxY / Math.abs(sin) : Infinity
+      );
+      const ix = cx + cos * scale;
+      const iy = cy + sin * scale;
+      const deg = (angle * 180) / Math.PI;
+
+      html += `
+        <div class="offscreen-tag" style="left:${ix.toFixed(0)}px;top:${iy.toFixed(0)}px;border-color:${t.color};color:${t.color};">
+          <span class="offscreen-arrow" style="transform:rotate(${deg.toFixed(0)}deg);">➤</span>
+          <span>${t.label}</span>
+        </div>
+      `;
+    }
+    indicatorsEl.innerHTML = html;
+  };
+
   const update = (
     player: CarEntity,
     allCars: CarEntity[],
     timeRemaining: number,
     killFeed: KillFeedItem[],
     crateAvailable: boolean,
-    ringRadius: number,
+    extractionZones: ActiveExtractionZone[],
+    mostWanted: CarEntity | null,
+    camera: THREE.PerspectiveCamera,
     autoAim: boolean,
     muted: boolean
   ) => {
-    // Rank
+    // Rank, Score, Cores
     const sorted = [...allCars].sort((a, b) => b.score - a.score || b.kills - a.kills);
     const rank = sorted.findIndex((c) => c.id === player.id) + 1;
     rankEl.textContent = `#${rank} / ${allCars.length}`;
-    killsEl.textContent = String(player.kills);
+    scoreEl.textContent = String(player.score);
+    coresEl.textContent = `${player.cores} / ${BOUNTY.MAX_CORES}`;
+    coresEl.style.color =
+      player.cores >= BOUNTY.MOST_WANTED_MIN_CORES
+        ? '#ff4d6d'
+        : player.cores > 0
+        ? '#ffe066'
+        : '#00f5d4';
+
+    // Overdrive Lane indicator
+    overdriveBadgeEl.style.display = player.alive && player.onOverdriveLane ? 'block' : 'none';
+
+    // Extraction Progress Bar
+    if (player.alive && player.extractProgress > 0.05) {
+      const pct = Math.min(100, (player.extractProgress / BOUNTY.EXTRACTION_HOLD_TIME) * 100);
+      const rem = Math.max(0, BOUNTY.EXTRACTION_HOLD_TIME - player.extractProgress);
+      extractPanelEl.style.display = 'block';
+      extractLabelEl.textContent = `ĐANG CHUYỂN ${player.cores} LÕI... ${rem.toFixed(1)}s — GIỮ VỊ TRÍ!`;
+      extractFillEl.style.width = `${pct}%`;
+    } else {
+      extractPanelEl.style.display = 'none';
+    }
+
+    // Off-screen directional arrows for Grand Arena 320x216
+    const arrowTargets: { x: number; z: number; label: string; color: string }[] = [];
+    for (const z of extractionZones) {
+      arrowTargets.push({
+        x: z.x,
+        z: z.z,
+        label: `TRẠM ${z.label} (${Math.ceil(z.timeLeft)}s)`,
+        color: timeRemaining <= 30 ? '#ff9f1c' : '#00f5d4',
+      });
+    }
+    if (crateAvailable) {
+      arrowTargets.push({
+        x: 0,
+        z: 0,
+        label: 'THÙNG LÕI',
+        color: '#ffe066',
+      });
+    }
+    if (mostWanted && !mostWanted.isPlayer && mostWanted.alive) {
+      arrowTargets.push({
+        x: mostWanted.x,
+        z: mostWanted.z,
+        label: `TRUY NÃ (${mostWanted.cores} LÕI)`,
+        color: '#ff4d6d',
+      });
+    }
+    renderOffscreenArrows(camera, arrowTargets);
 
     // Timer
     const sec = Math.max(0, Math.ceil(timeRemaining));
@@ -254,22 +384,23 @@ export function createHUD(
     mctx.arc(mw / 2, mh / 2, 14, 0, Math.PI * 2);
     mctx.stroke();
 
-    // Sudden Death ring on minimap
-    if (timeRemaining <= 30) {
-      const rx = (ringRadius / ARENA.WIDTH) * mw;
-      const ry = (ringRadius / ARENA.DEPTH) * mh;
-      mctx.strokeStyle = '#ff3b5c';
-      mctx.lineWidth = 2;
-      mctx.beginPath();
-      mctx.ellipse(mw / 2, mh / 2, rx, ry, 0, 0, Math.PI * 2);
-      mctx.stroke();
-    }
-
     const toMapX = (wx: number) => ((wx + ARENA.HALF_W) / ARENA.WIDTH) * mw;
     const toMapY = (wz: number) => ((wz + ARENA.HALF_D) / ARENA.DEPTH) * mh;
 
+    for (const z of extractionZones) {
+      const ex = toMapX(z.x);
+      const ey = toMapY(z.z);
+      mctx.fillStyle = timeRemaining <= 30 ? 'rgba(255, 159, 28, 0.35)' : 'rgba(0, 245, 212, 0.35)';
+      mctx.strokeStyle = timeRemaining <= 30 ? '#ff9f1c' : '#00f5d4';
+      mctx.lineWidth = 2;
+      mctx.beginPath();
+      mctx.arc(ex, ey, 9.5, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.stroke();
+    }
+
     if (crateAvailable) {
-      mctx.fillStyle = '#00f5d4';
+      mctx.fillStyle = '#ffe066';
       mctx.fillRect(mw / 2 - 4, mh / 2 - 4, 8, 8);
     }
 
@@ -277,12 +408,13 @@ export function createHUD(
       if (!c.alive) continue;
       const mx = toMapX(c.x);
       const my = toMapY(c.z);
+      const isMW = mostWanted?.id === c.id;
       mctx.beginPath();
-      mctx.arc(mx, my, c.isPlayer ? 4.8 : 3.4, 0, Math.PI * 2);
-      mctx.fillStyle = c.isPlayer ? '#ffe066' : c.color;
+      mctx.arc(mx, my, c.isPlayer ? 4.8 : isMW ? 4.6 : 3.4, 0, Math.PI * 2);
+      mctx.fillStyle = c.isPlayer ? '#ffe066' : isMW ? '#ff4d6d' : c.color;
       mctx.fill();
-      if (c.isPlayer) {
-        mctx.strokeStyle = '#ffffff';
+      if (c.isPlayer || isMW) {
+        mctx.strokeStyle = isMW ? '#ffe066' : '#ffffff';
         mctx.lineWidth = 1.8;
         mctx.stroke();
       }

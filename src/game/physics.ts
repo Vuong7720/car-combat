@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA, PHYSICS } from '../config/constants';
+import { ARENA, BOUNTY, OVERDRIVE, PHYSICS } from '../config/constants';
 import { BumperInstance, SweeperInstance } from '../models/props';
 import { CarEntity } from './types';
 
@@ -14,6 +14,7 @@ export interface PhysicsCallbacks {
   onCarCollide: (a: CarEntity, b: CarEntity, impactSpeed: number, x: number, z: number) => void;
   onWallBounce: (car: CarEntity, impactSpeed: number) => void;
   onDriftSmoke: (car: CarEntity) => void;
+  onNitroAbility: (car: CarEntity) => void;
 }
 
 /**
@@ -98,6 +99,7 @@ export function stepPhysics(
     }
     if (car.spawnShieldTimer > 0) car.spawnShieldTimer = Math.max(0, car.spawnShieldTimer - dt);
     if (car.stunTimer > 0) car.stunTimer = Math.max(0, car.stunTimer - dt);
+    if (car.slowTimer > 0) car.slowTimer = Math.max(0, car.slowTimer - dt);
     if (car.giantTimer > 0) car.giantTimer = Math.max(0, car.giantTimer - dt);
     if (car.reflectTimer > 0) car.reflectTimer = Math.max(0, car.reflectTimer - dt);
     if (car.squashTimer > 0) car.squashTimer = Math.max(0, car.squashTimer - dt);
@@ -120,22 +122,39 @@ export function stepPhysics(
     const effectiveRadius = car.spec.radius * (car.giantTimer > 0 ? 1.5 : 1.0);
     const isStunned = car.stunTimer > 0;
 
+    // Surface check: Outer Asphalt Overdrive Lane vs Inner Emerald Turf
+    car.onOverdriveLane =
+      Math.abs(car.x) > OVERDRIVE.INNER_HALF_W || Math.abs(car.z) > OVERDRIVE.INNER_HALF_D;
+
     // Movement & Nitro
-    let moveMag = Math.hypot(car.input.moveX, car.input.moveZ);
+    const moveMag = Math.hypot(car.input.moveX, car.input.moveZ);
     const wantsNitro = car.input.nitro && !isStunned && car.nitro > 4 && moveMag > 0.1;
+    car.isUsingNitro = wantsNitro;
 
     if (wantsNitro) {
       car.nitro = Math.max(0, car.nitro - PHYSICS.NITRO_DRAIN * dt);
+      if (car.dashCooldown <= 0 && car.weaponLevel >= 3) {
+        if (car.spec.id === 'tank' || car.spec.id === 'rc') {
+          cb.onNitroAbility(car);
+        }
+      }
     } else {
+      const laneRegen = car.onOverdriveLane ? OVERDRIVE.NITRO_REGEN_MULT : 1.0;
       car.nitro = Math.min(
         PHYSICS.MAX_NITRO,
-        car.nitro + PHYSICS.NITRO_REGEN * car.nitroRegenMult * dt
+        car.nitro + PHYSICS.NITRO_REGEN * car.nitroRegenMult * laneRegen * dt
       );
     }
 
+    const coreSpeedMult = Math.max(0.65, 1 - car.cores * BOUNTY.CORE_SPEED_PENALTY);
+    const laneSpeedMult = car.onOverdriveLane ? OVERDRIVE.SPEED_MULT : 1.0;
+    const slowMult = car.slowTimer > 0 ? 0.75 : 1.0;
     const maxSpeed =
       car.spec.speed *
       car.speedMult *
+      coreSpeedMult *
+      laneSpeedMult *
+      slowMult *
       (wantsNitro ? car.spec.nitroSpeedMult : 1.0) *
       (car.giantTimer > 0 ? 1.12 : 1.0);
 
@@ -144,17 +163,38 @@ export function stepPhysics(
       const dirZ = car.input.moveZ / moveMag;
       const desiredYaw = Math.atan2(dirX, dirZ);
       const angleDiff = shortestAngleDiff(car.yaw, desiredYaw);
-      const turnStep = Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), car.spec.turnSpeed * dt);
+      // Nitro trade-off: reduced steering agility during high-speed ram charge
+      const effectiveTurn = car.spec.turnSpeed * (wantsNitro ? OVERDRIVE.NITRO_TURN_MULT : 1.0);
+      const turnStep = Math.sign(angleDiff) * Math.min(Math.abs(angleDiff), effectiveTurn * dt);
       car.yaw += turnStep;
       car.steerVisual = THREE.MathUtils.clamp(angleDiff * 1.4, -1, 1);
 
+      const curSpeedNow = Math.hypot(car.vx, car.vz);
+      const isDrifting =
+        car.y < 0.25 && !wantsNitro && Math.abs(angleDiff) > 0.65 && curSpeedNow > 8;
+
+      // Apply real DRIFT_GRIP vs NORMAL_GRIP lateral velocity alignment
+      const fwdX = Math.sin(car.yaw);
+      const fwdZ = Math.cos(car.yaw);
+      const grip = isDrifting ? PHYSICS.DRIFT_GRIP : PHYSICS.NORMAL_GRIP;
+      const alignAlpha = Math.min(1, grip * dt);
+      const targetVx = fwdX * Math.max(curSpeedNow, maxSpeed * 0.45);
+      const targetVz = fwdZ * Math.max(curSpeedNow, maxSpeed * 0.45);
+      car.vx = THREE.MathUtils.lerp(car.vx, targetVx, alignAlpha * 0.45);
+      car.vz = THREE.MathUtils.lerp(car.vz, targetVz, alignAlpha * 0.45);
+
       const accel = maxSpeed * 6.5;
-      car.vx += Math.sin(car.yaw) * accel * dt;
-      car.vz += Math.cos(car.yaw) * accel * dt;
+      car.vx += fwdX * accel * dt;
+      car.vz += fwdZ * accel * dt;
+
+      // Drift reward: sharp drifting recharges Nitro!
+      if (isDrifting) {
+        car.nitro = Math.min(PHYSICS.MAX_NITRO, car.nitro + OVERDRIVE.DRIFT_NITRO_GAIN * dt);
+      }
 
       // Drift smoke when turning sharply or using nitro
       if (car.y < 0.25 && (Math.abs(angleDiff) > 0.45 || wantsNitro)) {
-        if (Math.random() < (wantsNitro ? 0.65 : 0.35)) {
+        if (Math.random() < (wantsNitro ? 0.65 : 0.4)) {
           cb.onDriftSmoke(car);
         }
       }

@@ -185,7 +185,7 @@ function animate(now: number) {
       }
     }
 
-    match.update(dt, hud, autoAim, endGame);
+    match.update(dt, hud, gfx.camera, autoAim, endGame);
 
     // Smooth ~39-degree angled follow camera + screen shake (FOV 48)
     const targetX = match.player.x;

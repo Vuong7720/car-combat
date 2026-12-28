@@ -17,6 +17,8 @@ export interface CarSpec {
   turnSpeed: number;
   weaponName: string;
   weaponDesc: string;
+  tierNames: [string, string, string];
+  tierDescs: [string, string, string];
   weaponCooldown: number;
   weaponRange: number;
   weaponDamage: number;
@@ -42,16 +44,49 @@ export const ARENA = {
 
 export const MATCH = {
   DURATION: 180, // 3 minutes
-  SUDDEN_DEATH_TIME: 30,
-  MIN_RING_RADIUS: 28,
+  FINAL_OVERDRIVE_TIME: 30,
   RESPAWN_DELAY: 2.5,
   SPAWN_SHIELD: 2.0,
   BOT_COUNT: 7, // 1 player + 7 bots = 8 cars in grand arena
   ASSIST_WINDOW: 5.0,
-  KILL_SCORE: 100,
-  ASSIST_SCORE: 40,
+  KILL_SCORE: 25,
+  ASSIST_SCORE: 15,
   POWERUP_INTERVAL: 20,
   POWERUP_COUNTDOWN: 3.0,
+} as const;
+
+export const OVERDRIVE = {
+  INNER_HALF_W: 125,
+  INNER_HALF_D: 84,
+  SPEED_MULT: 1.3,
+  NITRO_REGEN_MULT: 2.0,
+  DRIFT_NITRO_GAIN: 25,
+  NITRO_TURN_MULT: 0.5,
+  NITRO_RAM_MULT: 1.8,
+} as const;
+
+export const BOUNTY = {
+  MAX_CORES: 5,
+  CORE_DMG_BONUS: 0.12,
+  CORE_SPEED_PENALTY: 0.05,
+  CORE_SCORE_PER_SEC: 15,
+  CORE_BANK_VALUE: 100,
+  CORE_COMBO_THRESHOLD: 3,
+  CORE_COMBO_BONUS: 50,
+  CORE_DROP_RATIO: 0.7,
+  KILL_CORES: 2,
+  CRATE_CORES: 2,
+  MOST_WANTED_MIN_CORES: 3,
+  EXTRACTION_FIRST_DELAY: 18,
+  EXTRACTION_INTERVAL: 25,
+  EXTRACTION_DURATION: 14,
+  EXTRACTION_HOLD_TIME: 2.5,
+  EXTRACTION_RADIUS: 16,
+  EXTRACTION_HEAL_RATIO: 0.4,
+  EXTRACTION_ZONES: [
+    { x: -115, z: 0, label: 'ĐẦU TÂY' },
+    { x: 115, z: 0, label: 'ĐẦU ĐÔNG' },
+  ],
 } as const;
 
 export const PHYSICS = {
@@ -79,7 +114,13 @@ export const CAR_SPECS: Record<CarTypeId, CarSpec> = {
     radius: 2.1,
     turnSpeed: 7.2,
     weaponName: 'Twin Plasma Cannon',
-    weaponDesc: 'Cấp 2: Đạn nảy tường • Cấp 3: Bắn kèm tên lửa tự tìm',
+    weaponDesc: 'Cấp 2: Nòng Rail xanh nảy tường • Cấp 3: Đạn đôi song song + 2 Tên lửa tự tìm',
+    tierNames: ['Twin Plasma Cannon', 'Heavy Quad-Rail Twin', 'Apex Missile Battery'],
+    tierDescs: [
+      '2 nòng Plasma bắn luân phiên',
+      'Nòng Rail dài + đạn xanh-vàng nảy tường tốc độ cao',
+      'Bắn chùm đôi cùng lúc + bệ vai phóng 2 tên lửa tự tìm',
+    ],
     weaponCooldown: 0.34,
     weaponRange: 36,
     weaponDamage: 16,
@@ -99,7 +140,13 @@ export const CAR_SPECS: Record<CarTypeId, CarSpec> = {
     radius: 2.45,
     turnSpeed: 5.4,
     weaponName: 'Salvo Rocket Pod',
-    weaponDesc: 'Bắn loạt 2 tên lửa nổ lan • Cấp 2: Loạt 3 tên lửa & lưỡi ủi mạnh • Cấp 3: Sóng xung kích Nitro',
+    weaponDesc: 'Cấp 2: Pháo 3 nòng & lưỡi ủi gai • Cấp 3: Kèm pháo cối lửa cầu vồng + Sóng Nitro',
+    tierNames: ['Salvo Rocket Pod', 'Tri-Barrel Siege Pod', 'Inferno Dreadnought'],
+    tierDescs: [
+      'Loạt 2 tên lửa nổ lan AoE',
+      'Pháo 3 nòng bắn loạt 3 tên lửa rộng + lưỡi ủi gai +45% húc',
+      'Tháp pháo giáp lửa bắn kèm đạn cối cầu vồng + Sóng xung kích Nitro',
+    ],
     weaponCooldown: 1.15,
     weaponRange: 38,
     weaponDamage: 22,
@@ -119,7 +166,13 @@ export const CAR_SPECS: Record<CarTypeId, CarSpec> = {
     radius: 2.3,
     turnSpeed: 6.4,
     weaponName: 'Plasma Saw Ring',
-    weaponDesc: 'Cấp 2: Mở rộng bán kính cưa • Cấp 3: Từ trường hút xe địch',
+    weaponDesc: 'Cấp 2: Vòng cưa kép làm chậm địch • Cấp 3: Cuộn Tesla hút địch + Xung điện nổ',
+    tierNames: ['Plasma Saw Ring', 'Overclocked Dual-Saw', 'Vortex Gravity Saw'],
+    tierDescs: [
+      'Vòng 16 răng cưa xoay cận chiến',
+      'Vòng cưa kép phóng to 1.28x + chém làm chậm địch 25%',
+      'Cuộn Tesla 3 vòng hút xe địch + phóng vòng xung điện mỗi 3s',
+    ],
     weaponCooldown: 0.28,
     weaponRange: 6.8,
     weaponDamage: 15,
@@ -139,7 +192,13 @@ export const CAR_SPECS: Record<CarTypeId, CarSpec> = {
     radius: 1.95,
     turnSpeed: 8.6,
     weaponName: 'Pulse Railgun',
-    weaponDesc: 'Cấp 2: Rải mìn mini khi drift • Cấp 3: Dash điện khi Nitro',
+    weaponDesc: 'Cấp 2: Cuộn điện từ tia dày + rải mìn drift • Cấp 3: Tia kép Hyper-Arc + Dash điện',
+    tierNames: ['Pulse Railgun', 'Twin-Coil Railgun', 'Hyper-Arc Accelerator'],
+    tierDescs: [
+      'Tia laser điện từ chính xác cao',
+      '4 cuộn điện từ tia xuyên dày hơn + rải mìn khi drift',
+      'Cánh năng lượng bắn tia Railgun kép song song + Dash điện Nitro',
+    ],
     weaponCooldown: 0.9,
     weaponRange: 37,
     weaponDamage: 28,
@@ -213,7 +272,7 @@ export const UPGRADE_OPTIONS: UpgradeOption[] = [
   },
   {
     id: 'max_hp',
-    title: 'Giáp Nhựa Siêu Bền',
+    title: 'Khung Hợp Kim Titan',
     desc: '+22% Máu tối đa & hồi ngay 45% lượng máu đã mất',
     badge: 'SINH TỒN',
     color: '#2ec4b6',

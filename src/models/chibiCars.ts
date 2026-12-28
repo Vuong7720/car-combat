@@ -16,6 +16,7 @@ export interface ChibiCarRig {
   blobShadow: THREE.Mesh;
   setHitFlash: (flashing: boolean) => void;
   setShield: (mode: 'none' | 'spawn' | 'reflect', elapsed: number) => void;
+  setWeaponLevel: (level: number) => void;
   updateVisuals: (
     dt: number,
     elapsed: number,
@@ -325,6 +326,43 @@ export function buildChibiCar(
   const frontWheels: THREE.Object3D[] = [];
   const flames: THREE.Mesh[] = [];
   let sawRing: THREE.Group | undefined;
+  let dualSawRing: THREE.Group | undefined;
+  const teslaRings: THREE.Object3D[] = [];
+  let rcGyroRing: THREE.Object3D | undefined;
+  const lv2Parts: THREE.Object3D[] = [];
+  const lv3Parts: THREE.Object3D[] = [];
+  let currentWeaponLevel = 1;
+
+  // VIP Upgrade Materials (brushed gold trim + glowing plasma/fire/violet energy conduits)
+  const goldTrimMat = new THREE.MeshStandardMaterial({
+    color: '#fbbf24',
+    emissive: '#d97706',
+    emissiveIntensity: 0.25,
+    roughness: 0.22,
+    metalness: 0.9,
+  });
+  const cyanGlowMat = new THREE.MeshStandardMaterial({
+    color: '#e0f2fe',
+    emissive: '#00f5d4',
+    emissiveIntensity: 1.45,
+    roughness: 0.15,
+    metalness: 0.2,
+  });
+  const fireGlowMat = new THREE.MeshStandardMaterial({
+    color: '#ffedd5',
+    emissive: '#ff4d00',
+    emissiveIntensity: 1.55,
+    roughness: 0.18,
+    metalness: 0.2,
+  });
+  const violetGlowMat = new THREE.MeshStandardMaterial({
+    color: '#f3e8ff',
+    emissive: '#a855f7',
+    emissiveIntensity: 1.45,
+    roughness: 0.18,
+    metalness: 0.2,
+  });
+  const pulseMats = [cyanGlowMat, fireGlowMat, violetGlowMat];
 
   let frontZ = 2.25;
   let shadowW = 4.2;
@@ -496,6 +534,83 @@ export function buildChibiCar(
       coreTip.position.set(sx, 0.24, 1.77);
       turretGroup.add(coreTip);
     }
+
+    // --- BUGGY LV2 VIP UPGRADE: Heavy Quad-Rail Twin ---
+    const buggyLv2 = new THREE.Group();
+    buggyLv2.visible = false;
+    // Extended twin hyper-barrels + glowing cyan plasma rails + gold collars
+    for (const sx of [-0.22, 0.22]) {
+      const extBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.72, 12), mats.gunmetalMat);
+      extBarrel.rotation.x = Math.PI / 2;
+      extBarrel.position.set(sx, 0.24, 2.02);
+      buggyLv2.add(extBarrel);
+
+      const railStrip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.06, 1.45), cyanGlowMat);
+      railStrip.position.set(sx, 0.35, 1.45);
+      buggyLv2.add(railStrip);
+
+      const goldCollar = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.03, 8, 16), goldTrimMat);
+      goldCollar.position.set(sx, 0.24, 1.92);
+      buggyLv2.add(goldCollar);
+
+      const cyanRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 8, 16), cyanGlowMat);
+      cyanRing.position.set(sx, 0.24, 2.32);
+      buggyLv2.add(cyanRing);
+    }
+    // Swept armored side stabilizer fins + dorsal energy manifold + optical targeter
+    for (const sx of [-0.62, 0.62]) {
+      const wing = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.08, 0.78, 2, 0.02), mats.gunmetalMat);
+      wing.position.set(sx, 0.34, -0.02);
+      wing.rotation.z = sx > 0 ? -0.25 : 0.25;
+      buggyLv2.add(wing);
+
+      const wingEdge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.72), cyanGlowMat);
+      wingEdge.position.set(sx + Math.sign(sx) * 0.14, 0.31, -0.02);
+      buggyLv2.add(wingEdge);
+    }
+    const manifold = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.14, 0.56, 2, 0.04), goldTrimMat);
+    manifold.position.set(0, 0.54, -0.1);
+    buggyLv2.add(manifold);
+    const optic = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.18, 12), cyanGlowMat);
+    optic.rotation.x = Math.PI / 2;
+    optic.position.set(0, 0.54, 0.22);
+    buggyLv2.add(optic);
+    turretGroup.add(buggyLv2);
+    lv2Parts.push(buggyLv2);
+
+    // --- BUGGY LV3 VIP UPGRADE: Apex Missile Battery ---
+    const buggyLv3 = new THREE.Group();
+    buggyLv3.visible = false;
+    // Twin shoulder-mounted 4-tube micro-missile pods with visible glowing warheads
+    for (const sx of [-0.82, 0.82]) {
+      const podBox = new THREE.Mesh(new RoundedBoxGeometry(0.48, 0.44, 0.92, 2, 0.06), mats.gunmetalMat);
+      podBox.position.set(sx, 0.46, -0.12);
+      podBox.castShadow = true;
+      buggyLv3.add(podBox);
+
+      const podTrim = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.09, 0.86, 2, 0.02), goldTrimMat);
+      podTrim.position.set(sx, 0.68, -0.12);
+      buggyLv3.add(podTrim);
+
+      // 4 visible glowing rocket warheads per shoulder pod
+      for (const ox of [-0.11, 0.11]) {
+        for (const oy of [-0.09, 0.09]) {
+          const warhead = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.22, 8), fireGlowMat);
+          warhead.rotation.x = Math.PI / 2;
+          warhead.position.set(sx + ox, 0.46 + oy, 0.38);
+          buggyLv3.add(warhead);
+        }
+      }
+    }
+    // Golden VIP Dorsal Crest + Rear Plasma Reactor Core
+    const crest = new THREE.Mesh(new RoundedBoxGeometry(0.22, 0.24, 0.96, 2, 0.04), goldTrimMat);
+    crest.position.set(0, 0.68, -0.18);
+    buggyLv3.add(crest);
+    const reactor = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), cyanGlowMat);
+    reactor.position.set(0, 0.42, -0.58);
+    buggyLv3.add(reactor);
+    turretGroup.add(buggyLv3);
+    lv3Parts.push(buggyLv3);
   } else if (type === 'tank') {
     // 2. TITAN SIEGE DOZER — Armored Tracked Siege Tank + Hydraulic Dozer Blade
     frontZ = 2.75;
@@ -652,6 +767,89 @@ export function buildChibiCar(
     bore.rotation.x = Math.PI / 2 - 0.1;
     bore.position.set(0, 0.56, 2.52);
     turretGroup.add(bore);
+
+    // --- TANK LV2 VIP UPGRADE: Tri-Barrel Siege Pod ---
+    const tankLv2 = new THREE.Group();
+    tankLv2.visible = false;
+    // Twin secondary flanking heavy barrels + gold muzzle shroud
+    for (const sx of [-0.34, 0.34]) {
+      const subBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 1.42, 12), mats.steelMat);
+      subBarrel.rotation.x = Math.PI / 2 - 0.08;
+      subBarrel.position.set(sx, 0.38, 1.56);
+      tankLv2.add(subBarrel);
+
+      const subMuzzle = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 8, 14), goldTrimMat);
+      subMuzzle.position.set(sx, 0.44, 2.24);
+      tankLv2.add(subMuzzle);
+    }
+    // Enlarged side rocket bays with visible glowing warheads
+    for (const sx of [-1.22, 1.22]) {
+      const rack = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.58, 1.26, 2, 0.06), mats.gunmetalMat);
+      rack.position.set(sx, 0.48, -0.06);
+      rack.castShadow = true;
+      tankLv2.add(rack);
+
+      const rackCap = new THREE.Mesh(new RoundedBoxGeometry(0.48, 0.09, 1.2, 2, 0.02), goldTrimMat);
+      rackCap.position.set(sx, 0.78, -0.06);
+      tankLv2.add(rackCap);
+
+      for (const oy of [-0.13, 0.13]) {
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 8), fireGlowMat);
+        tip.rotation.x = Math.PI / 2;
+        tip.position.set(sx, 0.48 + oy, 0.64);
+        tankLv2.add(tip);
+      }
+    }
+    turretGroup.add(tankLv2);
+    lv2Parts.push(tankLv2);
+
+    // Heavy reinforced golden dozer fangs on front hull at Lv2+
+    const tankBladeLv2 = new THREE.Group();
+    tankBladeLv2.visible = false;
+    for (const sx of [-1.45, -0.85, 0, 0.85, 1.45]) {
+      const fang = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 4), goldTrimMat);
+      fang.rotation.x = Math.PI / 2;
+      fang.position.set(sx, 0.34, 2.98);
+      tankBladeLv2.add(fang);
+    }
+    bodyGroup.add(tankBladeLv2);
+    lv2Parts.push(tankBladeLv2);
+
+    // --- TANK LV3 VIP UPGRADE: Inferno Dreadnought ---
+    const tankLv3 = new THREE.Group();
+    tankLv3.visible = false;
+    // Twin dorsal angled Inferno Mortar tubes + glowing heat vents
+    for (const sx of [-0.52, 0.52]) {
+      const mortarTube = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 1.15, 14), mats.gunmetalMat);
+      mortarTube.position.set(sx, 1.05, -0.42);
+      mortarTube.rotation.x = 0.42;
+      mortarTube.castShadow = true;
+      tankLv3.add(mortarTube);
+
+      const tubeRim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 8, 16), goldTrimMat);
+      tubeRim.position.set(sx, 1.54, -0.18);
+      tubeRim.rotation.x = Math.PI / 2 + 0.42;
+      tankLv3.add(tubeRim);
+
+      const tubeGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.1, 12), fireGlowMat);
+      tubeGlow.position.set(sx, 1.52, -0.19);
+      tubeGlow.rotation.x = 0.42;
+      tankLv3.add(tubeGlow);
+    }
+    // Glowing reactive inferno armor strips + golden dreadnought crown + rear furnace core
+    for (const sx of [-0.94, 0.94]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 1.65), fireGlowMat);
+      strip.position.set(sx, 0.64, -0.06);
+      tankLv3.add(strip);
+    }
+    const furnace = new THREE.Mesh(new RoundedBoxGeometry(0.95, 0.42, 0.42, 2, 0.08), fireGlowMat);
+    furnace.position.set(0, 0.54, -1.08);
+    tankLv3.add(furnace);
+    const goldCrown = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.16, 0.48, 2, 0.04), goldTrimMat);
+    goldCrown.position.set(0, 0.86, 0.55);
+    tankLv3.add(goldCrown);
+    turretGroup.add(tankLv3);
+    lv3Parts.push(tankLv3);
   } else if (type === 'monster') {
     // 3. GOLIATH 4x4 BRAWLER — Lifted Armored 4x4 Monster Truck + Chassis-Mounted Mechanical Saw Ring
     frontZ = 2.48;
@@ -810,6 +1008,45 @@ export function buildChibiCar(
     }
     bodyGroup.add(sawRing);
 
+    // --- MONSTER LV2 VIP UPGRADE: Overclocked Dual-Saw ---
+    dualSawRing = new THREE.Group();
+    dualSawRing.position.set(0, 1.18, 0);
+    dualSawRing.visible = false;
+    const innerGlowTrack = new THREE.Mesh(new THREE.TorusGeometry(2.85, 0.08, 8, 36), cyanGlowMat);
+    innerGlowTrack.rotation.x = Math.PI / 2;
+    dualSawRing.add(innerGlowTrack);
+    const goldBearing = new THREE.Mesh(new THREE.TorusGeometry(2.68, 0.09, 8, 36), goldTrimMat);
+    goldBearing.rotation.x = Math.PI / 2;
+    dualSawRing.add(goldBearing);
+    const subToothGeo = new THREE.ConeGeometry(0.2, 0.52, 4);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const t = new THREE.Mesh(subToothGeo, cyanGlowMat);
+      t.position.set(Math.cos(a) * 3.12, 0, Math.sin(a) * 3.12);
+      t.rotation.z = -Math.PI / 2;
+      t.rotation.y = -a - 0.3;
+      dualSawRing.add(t);
+    }
+    bodyGroup.add(dualSawRing);
+    lv2Parts.push(dualSawRing);
+
+    // 4 Glowing arc-discharge pylons on outriggers (Lv2+)
+    const monsterPylonsLv2 = new THREE.Group();
+    monsterPylonsLv2.visible = false;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const px = Math.cos(a) * 2.95;
+      const pz = Math.sin(a) * 2.95;
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.72, 8), goldTrimMat);
+      spire.position.set(px, 1.32, pz);
+      monsterPylonsLv2.add(spire);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), cyanGlowMat);
+      orb.position.set(px, 1.72, pz);
+      monsterPylonsLv2.add(orb);
+    }
+    bodyGroup.add(monsterPylonsLv2);
+    lv2Parts.push(monsterPylonsLv2);
+
     // Roof sensor / magnetic pull emitter pod inside turretGroup
     turretGroup.position.set(0, 2.52, -0.02);
     const magBase = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.18, 16), mats.gunmetalMat);
@@ -821,6 +1058,30 @@ export function buildChibiCar(
     magRing.rotation.x = Math.PI / 2;
     magRing.position.y = 0.24;
     turretGroup.add(magRing);
+
+    // --- MONSTER LV3 VIP UPGRADE: Vortex Gravity Tesla Coil ---
+    const monsterLv3 = new THREE.Group();
+    monsterLv3.visible = false;
+    const coilMast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.34, 1.05, 14), goldTrimMat);
+    coilMast.position.y = 0.62;
+    monsterLv3.add(coilMast);
+    const plasmaSphere = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), cyanGlowMat);
+    plasmaSphere.position.y = 1.24;
+    monsterLv3.add(plasmaSphere);
+
+    // 3 spinning gyroscopic gravity rings around the plasma core
+    for (let r = 0; r < 3; r++) {
+      const gRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.56 + r * 0.18, 0.055, 8, 24),
+        r === 1 ? goldTrimMat : cyanGlowMat
+      );
+      gRing.position.y = 1.24;
+      gRing.rotation.set(r * 0.8, r * 1.1, 0);
+      monsterLv3.add(gRing);
+      teslaRings.push(gRing);
+    }
+    turretGroup.add(monsterLv3);
+    lv3Parts.push(monsterLv3);
   } else {
     // 4. HYPER-F1 CYBER — Open-Wheel Futuristic Formula Combat Racer
     frontZ = 2.58;
@@ -976,6 +1237,73 @@ export function buildChibiCar(
       collar.position.set(0, 0.24, fz);
       turretGroup.add(collar);
     }
+
+    // --- RC LV2 VIP UPGRADE: Twin-Coil Railgun + Rear Mine Dispenser ---
+    const rcLv2 = new THREE.Group();
+    rcLv2.visible = false;
+    // Extended magnetic rails + 4 glowing violet-cyan accelerator coils
+    for (const sx of [-0.19, 0.19]) {
+      const extRail = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.14, 0.72, 2, 0.02), goldTrimMat);
+      extRail.position.set(sx, 0.24, 2.25);
+      rcLv2.add(extRail);
+    }
+    for (const cz of [0.76, 1.18, 1.6, 2.02]) {
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 8, 18), violetGlowMat);
+      coil.position.set(0, 0.24, cz);
+      rcLv2.add(coil);
+    }
+    const breechFin = new THREE.Mesh(new RoundedBoxGeometry(0.84, 0.14, 0.78, 2, 0.03), goldTrimMat);
+    breechFin.position.set(0, 0.44, -0.06);
+    rcLv2.add(breechFin);
+    turretGroup.add(rcLv2);
+    lv2Parts.push(rcLv2);
+
+    // Rear mine dispenser pod with glowing red beacons
+    const rcMinePod = new THREE.Group();
+    rcMinePod.visible = false;
+    const podBody = new THREE.Mesh(new RoundedBoxGeometry(0.95, 0.28, 0.44, 2, 0.05), mats.gunmetalMat);
+    podBody.position.set(0, 0.84, -2.06);
+    rcMinePod.add(podBody);
+    for (const sx of [-0.28, 0, 0.28]) {
+      const led = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), fireGlowMat);
+      led.position.set(sx, 0.86, -2.3);
+      rcMinePod.add(led);
+    }
+    bodyGroup.add(rcMinePod);
+    lv2Parts.push(rcMinePod);
+
+    // --- RC LV3 VIP UPGRADE: Hyper-Arc Accelerator ---
+    const rcLv3 = new THREE.Group();
+    rcLv3.visible = false;
+    // Swept V-shaped glowing plasma accelerator wings flanking turret
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Mesh(new RoundedBoxGeometry(0.66, 0.09, 1.25, 2, 0.03), mats.gunmetalMat);
+      wing.position.set(sx * 0.68, 0.36, 0.24);
+      wing.rotation.z = sx * 0.38;
+      wing.rotation.y = sx * -0.18;
+      wing.castShadow = true;
+      rcLv3.add(wing);
+
+      const plasmaBlade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 1.22), cyanGlowMat);
+      plasmaBlade.position.set(sx * 0.96, 0.46, 0.26);
+      plasmaBlade.rotation.z = sx * 0.38;
+      plasmaBlade.rotation.y = sx * -0.18;
+      rcLv3.add(plasmaBlade);
+
+      const goldTip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.96), goldTrimMat);
+      goldTip.position.set(sx * 0.46, 0.28, 0.2);
+      goldTip.rotation.z = sx * 0.38;
+      rcLv3.add(goldTip);
+    }
+    // Rotating dorsal hyper-capacitor ring
+    rcGyroRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 8, 22), cyanGlowMat);
+    rcGyroRing.position.set(0, 0.56, -0.12);
+    rcLv3.add(rcGyroRing);
+    const hyperCore = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), violetGlowMat);
+    hyperCore.position.set(0, 0.56, -0.12);
+    rcLv3.add(hyperCore);
+    turretGroup.add(rcLv3);
+    lv3Parts.push(rcLv3);
   }
 
   // Collect all painted/chassis meshes for clean white hit-flash
@@ -1168,6 +1496,16 @@ export function buildChibiCar(
     }
   };
 
+  const setWeaponLevel = (level: number) => {
+    currentWeaponLevel = Math.max(1, Math.min(3, level));
+    for (const p of lv2Parts) p.visible = currentWeaponLevel >= 2;
+    for (const p of lv3Parts) p.visible = currentWeaponLevel >= 3;
+    if (sawRing) {
+      const s = currentWeaponLevel >= 2 ? 1.26 : 1.0;
+      sawRing.scale.set(s, 1, s);
+    }
+  };
+
   const updateVisuals = (
     dt: number,
     elapsed: number,
@@ -1203,7 +1541,28 @@ export function buildChibiCar(
     }
 
     if (sawRing) {
-      sawRing.rotation.y += dt * 9.5;
+      sawRing.rotation.y += dt * (currentWeaponLevel >= 2 ? 13.5 : 9.5);
+    }
+    if (dualSawRing && dualSawRing.visible) {
+      dualSawRing.rotation.y -= dt * 15.0;
+    }
+    if (teslaRings.length > 0 && currentWeaponLevel >= 3) {
+      teslaRings[0].rotation.x += dt * 4.2;
+      teslaRings[0].rotation.y += dt * 2.5;
+      teslaRings[1].rotation.y -= dt * 5.0;
+      teslaRings[1].rotation.z += dt * 3.1;
+      teslaRings[2].rotation.z -= dt * 4.5;
+      teslaRings[2].rotation.x += dt * 2.8;
+    }
+    if (rcGyroRing && currentWeaponLevel >= 3) {
+      rcGyroRing.rotation.y += dt * 5.5;
+      rcGyroRing.rotation.x += dt * 2.4;
+    }
+    if (currentWeaponLevel >= 2) {
+      const glowPulse = 1.25 + 0.35 * Math.sin(elapsed * 7.5);
+      for (const pm of pulseMats) {
+        pm.emissiveIntensity = glowPulse;
+      }
     }
 
     // Keep contact shadow aligned with car heading and attenuate cleanly with jump height
@@ -1231,6 +1590,7 @@ export function buildChibiCar(
     blobShadow,
     setHitFlash,
     setShield,
+    setWeaponLevel,
     updateVisuals,
   };
 }

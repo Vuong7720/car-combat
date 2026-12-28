@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARENA, PHYSICS } from '../config/constants';
+import { ARENA, BOUNTY, PHYSICS } from '../config/constants';
 import { CarEntity } from './types';
 
 export interface Projectile {
@@ -41,6 +41,7 @@ interface LaserCharge {
   spreadOffset: number;
   range: number;
   damage: number;
+  weaponLevel: number;
   timeLeft: number;
   lockWindow: number;
   sightMesh: THREE.Mesh;
@@ -339,6 +340,7 @@ export class WeaponSystem {
       if (car.fireCooldown > 0) car.fireCooldown = Math.max(0, car.fireCooldown - dt);
       if (car.mineCooldown > 0) car.mineCooldown = Math.max(0, car.mineCooldown - dt);
       if (car.sawTickCooldown > 0) car.sawTickCooldown = Math.max(0, car.sawTickCooldown - dt);
+      if (car.arcPulseCooldown > 0) car.arcPulseCooldown = Math.max(0, car.arcPulseCooldown - dt);
       if (car.dashCooldown > 0) car.dashCooldown = Math.max(0, car.dashCooldown - dt);
 
       // Update aimYaw (manual cursor if provided, else auto-aim nearest enemy)
@@ -351,20 +353,38 @@ export class WeaponSystem {
         car.aimYaw = car.yaw;
       }
 
-      const dmgMult = 1 + (car.weaponLevel - 1) * 0.18;
+      const dmgMult = (1 + (car.weaponLevel - 1) * 0.18) * (1 + car.cores * BOUNTY.CORE_DMG_BONUS);
 
-      // Monster Truck: Continuous Sawblade Ring + Lv3 Magnetic Pull
+      // Monster Truck: Continuous Sawblade Ring + Lv2 Slow + Lv3 Magnetic Pull & Arc Pulse
       if (car.spec.id === 'monster') {
         const sawRadius = car.spec.weaponRange * (car.weaponLevel >= 2 ? 1.28 : 1.0);
         if (car.weaponLevel >= 3) {
+          let enemyInPulse = false;
           for (const other of cars) {
             if (other.id === car.id || !other.alive) continue;
             const dx = car.x - other.x;
             const dz = car.z - other.z;
             const d = Math.hypot(dx, dz);
-            if (d < sawRadius + 5.5 && d > 2.2) {
-              other.vx += (dx / d) * 18 * dt;
-              other.vz += (dz / d) * 18 * dt;
+            if (d < sawRadius + 6.5 && d > 2.2) {
+              other.vx += (dx / d) * 20 * dt;
+              other.vz += (dz / d) * 20 * dt;
+            }
+            if (d < 11.5) enemyInPulse = true;
+          }
+          // Lv3 Vortex Arc Pulse every 3.0s when enemies are nearby
+          if (enemyInPulse && car.arcPulseCooldown <= 0) {
+            car.arcPulseCooldown = 3.0;
+            cb.onExplosion(car.x, car.y + 0.6, car.z, '#00f5d4', 11.5);
+            cb.onSound('shoot_laser');
+            for (const other of cars) {
+              if (other.id === car.id || !other.alive || other.y > 2.0) continue;
+              const dx = other.x - car.x;
+              const dz = other.z - car.z;
+              const d = Math.hypot(dx, dz);
+              if (d < 11.5 && d > 0.01) {
+                other.slowTimer = Math.max(other.slowTimer, 1.0);
+                cb.onDamage(other, car.id, 22 * dmgMult, (dx / d) * 11, (dz / d) * 11);
+              }
             }
           }
         }
@@ -378,6 +398,9 @@ export class WeaponSystem {
             if (d < sawRadius) {
               const nx = d > 0.01 ? dx / d : 1;
               const nz = d > 0.01 ? dz / d : 0;
+              if (car.weaponLevel >= 2) {
+                other.slowTimer = Math.max(other.slowTimer, 0.8);
+              }
               cb.onDamage(other, car.id, car.spec.weaponDamage * dmgMult, nx * 8, nz * 8);
               hitAny = true;
             }
@@ -439,8 +462,9 @@ export class WeaponSystem {
         });
       }
 
-      // Firing Ranged Weapons
-      const shouldFire = car.input.fire && (car.input.aimWorldX !== undefined || target !== null);
+      // Firing Ranged Weapons (Nitro trade-off: paused while Nitro charging/ramming)
+      const shouldFire =
+        car.input.fire && !car.isUsingNitro && (car.input.aimWorldX !== undefined || target !== null);
       if (shouldFire && car.fireCooldown <= 0 && car.stunTimer <= 0) {
         car.fireCooldown = car.spec.weaponCooldown;
         const dirX = Math.sin(car.aimYaw);
@@ -454,133 +478,143 @@ export class WeaponSystem {
           const count = (this.shotCounters.get(car.id) ?? 0) + 1;
           this.shotCounters.set(car.id, count);
 
-          // Alternate between left & right Twin Plasma Cannon barrels
-          const barrelSide = (count % 2 === 0 ? 0.22 : -0.22) * giantMult;
-          const muzzleX = car.x + dirX * (1.85 * giantMult) + rightX * barrelSide;
-          const muzzleY = car.y + 1.9 * giantMult;
-          const muzzleZ = car.z + dirZ * (1.85 * giantMult) + rightZ * barrelSide;
+          // Lv1: alternating orange plasma | Lv2: faster cyan-gold bouncing plasma | Lv3: dual parallel bolts simultaneously
+          const barrelSides =
+            car.weaponLevel >= 3 ? [-0.26, 0.26] : [count % 2 === 0 ? 0.22 : -0.22];
+          const boltSpeed = car.weaponLevel >= 2 ? 36 : 30;
+          const glowColor = car.weaponLevel >= 2 ? '#00f5d4' : '#ff9f1c';
+          const tailColor = car.weaponLevel >= 3 ? '#ffe066' : car.weaponLevel >= 2 ? '#38bdf8' : '#ffbe0b';
+          const perBoltDmg = car.spec.weaponDamage * dmgMult * (car.weaponLevel >= 3 ? 0.68 : 1.0);
 
-          // Multi-layer Plasma Bolt: white-hot core + additive orange aura + tapered plasma tail
-          const boltGroup = new THREE.Group();
-          const coreMat = new THREE.MeshBasicMaterial({
-            color: '#ffffff',
-            transparent: true,
-            opacity: 0.96,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          });
-          const glowMat = new THREE.MeshBasicMaterial({
-            color: '#ff9f1c',
-            transparent: true,
-            opacity: 0.65,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          });
-          const tailMat = new THREE.MeshBasicMaterial({
-            color: '#ffbe0b',
-            transparent: true,
-            opacity: 0.48,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          });
-          boltGroup.add(new THREE.Mesh(this.bulletCoreGeo, coreMat));
-          boltGroup.add(new THREE.Mesh(this.bulletGlowGeo, glowMat));
-          const tail = new THREE.Mesh(this.bulletTailGeo, tailMat);
-          tail.position.z = -0.82;
-          boltGroup.add(tail);
+          for (const side of barrelSides) {
+            const barrelSide = side * giantMult;
+            const muzzleX = car.x + dirX * (2.0 * giantMult) + rightX * barrelSide;
+            const muzzleY = car.y + 1.9 * giantMult;
+            const muzzleZ = car.z + dirZ * (2.0 * giantMult) + rightZ * barrelSide;
 
-          boltGroup.position.set(muzzleX, muzzleY, muzzleZ);
-          boltGroup.rotation.y = car.aimYaw;
-          this.group.add(boltGroup);
-
-          // Crisp directional muzzle flash (no screen-shaking shockwave!)
-          cb.onMuzzleFlash(muzzleX, muzzleY, muzzleZ, car.aimYaw, '#ffbe0b', 0.95);
-
-          this.projectiles.push({
-            kind: 'bullet',
-            ownerId: car.id,
-            x: muzzleX,
-            y: muzzleY,
-            z: muzzleZ,
-            vx: dirX * 30,
-            vy: 0,
-            vz: dirZ * 30,
-            damage: car.spec.weaponDamage * dmgMult,
-            radius: 0.6,
-            bouncesLeft: car.weaponLevel >= 2 ? 1 : 0,
-            aoeRadius: 0,
-            life: 1.6,
-            maxLife: 1.6,
-            elapsed: 0,
-            trailTimer: 0,
-            mesh: boltGroup,
-            mats: [coreMat, glowMat, tailMat],
-          });
-          cb.onSound('shoot_bullet');
-
-          // Lv3: Homing mini-missile every 4th shot
-          if (car.weaponLevel >= 3 && count % 4 === 0) {
-            const mGroup = new THREE.Group();
-            const mBodyMat = new THREE.MeshStandardMaterial({
-              color: '#e2e8f0',
-              roughness: 0.35,
-              metalness: 0.7,
-            });
-            const mNoseMat = new THREE.MeshStandardMaterial({
-              color: '#ff2a55',
-              emissive: '#ff2a55',
-              emissiveIntensity: 1.5,
-            });
-            const mThrustMat = new THREE.MeshBasicMaterial({
-              color: '#ffbe0b',
+            const boltGroup = new THREE.Group();
+            const coreMat = new THREE.MeshBasicMaterial({
+              color: '#ffffff',
               transparent: true,
-              opacity: 0.85,
+              opacity: 0.96,
               blending: THREE.AdditiveBlending,
               depthWrite: false,
             });
-            mGroup.add(new THREE.Mesh(this.missileBodyGeo, mBodyMat));
-            const nose = new THREE.Mesh(this.missileNoseGeo, mNoseMat);
-            nose.position.z = 0.65;
-            mGroup.add(nose);
-            const thrust = new THREE.Mesh(this.missileThrusterGeo, mThrustMat);
-            thrust.position.z = -0.82;
-            mGroup.add(thrust);
+            const glowMat = new THREE.MeshBasicMaterial({
+              color: glowColor,
+              transparent: true,
+              opacity: 0.72,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            });
+            const tailMat = new THREE.MeshBasicMaterial({
+              color: tailColor,
+              transparent: true,
+              opacity: 0.52,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            });
+            boltGroup.add(new THREE.Mesh(this.bulletCoreGeo, coreMat));
+            boltGroup.add(new THREE.Mesh(this.bulletGlowGeo, glowMat));
+            const tail = new THREE.Mesh(this.bulletTailGeo, tailMat);
+            tail.position.z = -0.82;
+            boltGroup.add(tail);
+            if (car.weaponLevel >= 2) boltGroup.scale.setScalar(1.15);
 
-            const mx = car.x + dirX * 1.2;
-            const my = car.y + 2.15 * giantMult;
-            const mz = car.z + dirZ * 1.2;
-            mGroup.position.set(mx, my, mz);
-            mGroup.rotation.y = car.aimYaw;
-            this.group.add(mGroup);
+            boltGroup.position.set(muzzleX, muzzleY, muzzleZ);
+            boltGroup.rotation.y = car.aimYaw;
+            this.group.add(boltGroup);
+
+            cb.onMuzzleFlash(muzzleX, muzzleY, muzzleZ, car.aimYaw, glowColor, 0.95);
 
             this.projectiles.push({
-              kind: 'missile',
+              kind: 'bullet',
               ownerId: car.id,
-              x: mx,
-              y: my,
-              z: mz,
-              vx: dirX * 22,
+              x: muzzleX,
+              y: muzzleY,
+              z: muzzleZ,
+              vx: dirX * boltSpeed,
               vy: 0,
-              vz: dirZ * 22,
-              damage: 18 * dmgMult,
-              radius: 0.72,
-              bouncesLeft: 0,
-              aoeRadius: 2.8,
-              life: 2.8,
-              maxLife: 2.8,
+              vz: dirZ * boltSpeed,
+              damage: perBoltDmg,
+              radius: car.weaponLevel >= 2 ? 0.68 : 0.6,
+              bouncesLeft: car.weaponLevel >= 2 ? 1 : 0,
+              aoeRadius: 0,
+              life: 1.65,
+              maxLife: 1.65,
               elapsed: 0,
               trailTimer: 0,
-              mesh: mGroup,
-              mats: [mBodyMat, mNoseMat, mThrustMat],
+              mesh: boltGroup,
+              mats: [coreMat, glowMat, tailMat],
             });
           }
+          cb.onSound('shoot_bullet');
+
+          // Lv3: Twin homing micro-missiles from left & right shoulder pods every 3rd shot
+          if (car.weaponLevel >= 3 && count % 3 === 0) {
+            for (const podSide of [-0.82, 0.82]) {
+              const mGroup = new THREE.Group();
+              const mBodyMat = new THREE.MeshStandardMaterial({
+                color: '#e2e8f0',
+                roughness: 0.35,
+                metalness: 0.7,
+              });
+              const mNoseMat = new THREE.MeshStandardMaterial({
+                color: '#ff2a55',
+                emissive: '#ff2a55',
+                emissiveIntensity: 1.8,
+              });
+              const mThrustMat = new THREE.MeshBasicMaterial({
+                color: '#ffbe0b',
+                transparent: true,
+                opacity: 0.85,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+              });
+              mGroup.add(new THREE.Mesh(this.missileBodyGeo, mBodyMat));
+              const nose = new THREE.Mesh(this.missileNoseGeo, mNoseMat);
+              nose.position.z = 0.65;
+              mGroup.add(nose);
+              const thrust = new THREE.Mesh(this.missileThrusterGeo, mThrustMat);
+              thrust.position.z = -0.82;
+              mGroup.add(thrust);
+
+              const mx = car.x + dirX * 1.1 + rightX * (podSide * giantMult);
+              const my = car.y + 2.15 * giantMult;
+              const mz = car.z + dirZ * 1.1 + rightZ * (podSide * giantMult);
+              mGroup.position.set(mx, my, mz);
+              const spreadYaw = car.aimYaw + podSide * 0.25;
+              mGroup.rotation.y = spreadYaw;
+              this.group.add(mGroup);
+
+              this.projectiles.push({
+                kind: 'missile',
+                ownerId: car.id,
+                x: mx,
+                y: my,
+                z: mz,
+                vx: Math.sin(spreadYaw) * 24,
+                vy: 0,
+                vz: Math.cos(spreadYaw) * 24,
+                damage: 16 * dmgMult,
+                radius: 0.72,
+                bouncesLeft: 0,
+                aoeRadius: 3.0,
+                life: 2.8,
+                maxLife: 2.8,
+                elapsed: 0,
+                trailTimer: 0,
+                mesh: mGroup,
+                mats: [mBodyMat, mNoseMat, mThrustMat],
+              });
+            }
+          }
         } else if (car.spec.id === 'tank') {
-          // Salvo Rocket Pod: fires a rapid burst of 2 rockets (3 rockets at Weapon Lv2+)
+          // Salvo Rocket Pod: Lv1 = 2 rockets, Lv2 = 3 rockets, Lv3 = 3 rockets + Parabolic Inferno Mortar!
           const salvoCount = car.weaponLevel >= 2 ? 3 : 2;
-          const aoeRadius = car.weaponLevel >= 2 ? 4.4 : 3.8;
+          const aoeRadius = car.weaponLevel >= 2 ? 4.5 : 3.8;
           const perRocketDmg = car.spec.weaponDamage * dmgMult;
 
-          // Fire the 1st rocket immediately, queue the rest at 0.13s intervals for "bùm bùm bùm" rhythm
           this.spawnTankRocket(car, 0, perRocketDmg, aoeRadius, cb);
           if (salvoCount > 1) {
             this.rocketSalvos.push({
@@ -593,21 +627,101 @@ export class WeaponSystem {
               aoeRadius,
             });
           }
+
+          // Lv3: Launch high-arc Inferno Mortar Shell from dorsal mortar tubes
+          if (car.weaponLevel >= 3) {
+            const aimDist = target
+              ? Math.min(car.spec.weaponRange, Math.hypot(target.x - car.x, target.z - car.z))
+              : 24;
+            const landX = target ? target.x : car.x + dirX * aimDist;
+            const landZ = target ? target.z : car.z + dirZ * aimDist;
+            const flightTime = 0.85;
+            const startY = car.y + 3.0 * giantMult;
+            const vx = (landX - car.x) / flightTime;
+            const vz = (landZ - car.z) / flightTime;
+            const vy = (0.25 - startY + 0.5 * PHYSICS.GRAVITY * flightTime * flightTime) / flightTime;
+
+            const mortarAoe = 5.6;
+            const { warningGroup, warningFill, warningMats } = this.createGroundTelegraph(
+              landX,
+              landZ,
+              mortarAoe,
+              '#ff5a1f'
+            );
+
+            const mGroup = new THREE.Group();
+            const bodyMat = new THREE.MeshStandardMaterial({
+              color: '#1e293b',
+              roughness: 0.35,
+              metalness: 0.8,
+            });
+            const noseMat = new THREE.MeshStandardMaterial({
+              color: '#ffedd5',
+              emissive: '#ff4d00',
+              emissiveIntensity: 2.2,
+            });
+            const tailMat = new THREE.MeshBasicMaterial({
+              color: '#ffbe0b',
+              transparent: true,
+              opacity: 0.85,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            });
+            mGroup.add(new THREE.Mesh(this.mortarBodyGeo, bodyMat));
+            const nose = new THREE.Mesh(this.mortarNoseGeo, noseMat);
+            nose.position.z = 0.48;
+            mGroup.add(nose);
+            const tail = new THREE.Mesh(this.mortarTailGeo, tailMat);
+            tail.position.z = -0.82;
+            mGroup.add(tail);
+            mGroup.position.set(car.x, startY, car.z);
+            this.group.add(mGroup);
+
+            this.projectiles.push({
+              kind: 'mortar',
+              ownerId: car.id,
+              x: car.x,
+              y: startY,
+              z: car.z,
+              vx,
+              vy,
+              vz,
+              damage: 34 * dmgMult,
+              radius: 0.9,
+              bouncesLeft: 0,
+              aoeRadius: mortarAoe,
+              life: flightTime + 0.4,
+              maxLife: flightTime + 0.4,
+              flightTime,
+              elapsed: 0,
+              trailTimer: 0,
+              mesh: mGroup,
+              mats: [bodyMat, noseMat, tailMat],
+              warningGroup,
+              warningFill,
+              warningMats,
+            });
+          }
         } else if (car.spec.id === 'rc') {
-          // Track-then-Lock Pulse Railgun starting cleanly at dorsal railgun muzzle
+          // Track-then-Lock Pulse Railgun (Lv2 thicker violet-cyan, Lv3 Dual Hyper-Arc Beams!)
           const spread = car.isPlayer ? 0 : 0.04;
           const spreadOffset = (Math.random() - 0.5) * spread * 2;
           const lockedYaw = car.aimYaw + spreadOffset;
-          const range = car.spec.weaponRange;
+          const range = car.spec.weaponRange + (car.weaponLevel >= 2 ? 4 : 0);
           const muzzleOffset = 1.9 * giantMult;
           const beamLen = Math.max(1, range - muzzleOffset);
           const lDirX = Math.sin(lockedYaw);
           const lDirZ = Math.cos(lockedYaw);
 
-          const sightGeo = new THREE.CylinderGeometry(0.045, 0.045, beamLen, 6);
+          const sightGeo = new THREE.CylinderGeometry(
+            car.weaponLevel >= 3 ? 0.09 : 0.045,
+            car.weaponLevel >= 3 ? 0.09 : 0.045,
+            beamLen,
+            6
+          );
           sightGeo.rotateX(Math.PI / 2);
           const sightMat = new THREE.MeshBasicMaterial({
-            color: '#ff3b5c',
+            color: car.weaponLevel >= 2 ? '#a855f7' : '#ff3b5c',
             transparent: true,
             opacity: 0.58,
             blending: THREE.AdditiveBlending,
@@ -627,7 +741,8 @@ export class WeaponSystem {
             lockedYaw,
             spreadOffset,
             range,
-            damage: car.spec.weaponDamage * dmgMult,
+            damage: car.spec.weaponDamage * dmgMult * (car.weaponLevel >= 3 ? 1.25 : 1.0),
+            weaponLevel: car.weaponLevel,
             timeLeft: 0.22,
             lockWindow: 0.08,
             sightMesh,
@@ -704,6 +819,7 @@ export class WeaponSystem {
         this.laserCharges.splice(i, 1);
 
         const beamDist = lc.range;
+        const beamHitBonus = lc.weaponLevel >= 3 ? 1.15 : lc.weaponLevel >= 2 ? 0.75 : 0.45;
         for (const other of cars) {
           if (other.id === owner.id || !other.alive || other.y > 1.8) continue;
           const ox = other.x - owner.x;
@@ -711,22 +827,30 @@ export class WeaponSystem {
           const proj = ox * lDirX + oz * lDirZ;
           if (proj > 0 && proj < beamDist) {
             const perpSq = ox * ox + oz * oz - proj * proj;
-            const hitR = other.spec.radius * (other.giantTimer > 0 ? 1.5 : 1) + 0.45;
+            const hitR = other.spec.radius * (other.giantTimer > 0 ? 1.5 : 1) + beamHitBonus;
             if (perpSq <= hitR * hitR) {
-              cb.onDamage(other, owner.id, lc.damage, lDirX * 7.5, lDirZ * 7.5);
-              cb.onExplosion(other.x, other.y + 1.1, other.z, '#00f5d4', 2.4);
+              cb.onDamage(other, owner.id, lc.damage, lDirX * 8.5, lDirZ * 8.5);
+              cb.onExplosion(
+                other.x,
+                other.y + 1.1,
+                other.z,
+                lc.weaponLevel >= 3 ? '#a855f7' : '#00f5d4',
+                lc.weaponLevel >= 3 ? 3.8 : 2.4
+              );
             }
           }
         }
 
-        // Multi-layer Railgun Beam: crisp white-hot core + outer additive cyan sheath + muzzle energy rings
+        // Multi-layer Railgun Beam: Lv1 single cyan | Lv2 thick violet-cyan | Lv3 Dual Parallel Hyper-Arc!
         const beamGroup = new THREE.Group();
         const muzzleX = owner.x + lDirX * muzzleOffset;
         const muzzleZ = owner.z + lDirZ * muzzleOffset;
         beamGroup.position.set(muzzleX, muzzleY, muzzleZ);
         beamGroup.rotation.y = lc.lockedYaw;
 
-        const coreGeo = new THREE.CylinderGeometry(0.1, 0.1, beamLen, 8);
+        const coreR = lc.weaponLevel >= 2 ? 0.14 : 0.1;
+        const sheathR = lc.weaponLevel >= 2 ? 0.42 : 0.32;
+        const coreGeo = new THREE.CylinderGeometry(coreR, coreR, beamLen, 8);
         coreGeo.rotateX(Math.PI / 2);
         const coreMat = new THREE.MeshBasicMaterial({
           color: '#ffffff',
@@ -735,34 +859,41 @@ export class WeaponSystem {
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
-        const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-        coreMesh.position.z = beamLen * 0.5;
-        beamGroup.add(coreMesh);
 
-        const sheathGeo = new THREE.CylinderGeometry(0.32, 0.24, beamLen, 10);
+        const sheathGeo = new THREE.CylinderGeometry(sheathR, sheathR * 0.78, beamLen, 10);
         sheathGeo.rotateX(Math.PI / 2);
         const sheathMat = new THREE.MeshBasicMaterial({
-          color: '#00f5d4',
+          color: lc.weaponLevel >= 2 ? '#a855f7' : '#00f5d4',
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.66,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
-        const sheathMesh = new THREE.Mesh(sheathGeo, sheathMat);
-        sheathMesh.position.z = beamLen * 0.5;
-        beamGroup.add(sheathMesh);
+
+        const beamOffsets = lc.weaponLevel >= 3 ? [-0.42, 0.42] : [0];
+        for (const bx of beamOffsets) {
+          const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+          coreMesh.position.set(bx, 0, beamLen * 0.5);
+          beamGroup.add(coreMesh);
+
+          const sheathMesh = new THREE.Mesh(sheathGeo, sheathMat);
+          sheathMesh.position.set(bx, 0, beamLen * 0.5);
+          beamGroup.add(sheathMesh);
+        }
 
         const ringMat = new THREE.MeshBasicMaterial({
-          color: '#7dd3fc',
+          color: lc.weaponLevel >= 3 ? '#00f5d4' : '#7dd3fc',
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.88,
           blending: THREE.AdditiveBlending,
           side: THREE.DoubleSide,
           depthWrite: false,
         });
-        for (const rz of [0.4, 2.2, 4.4]) {
+        const ringPositions = lc.weaponLevel >= 3 ? [0.4, 2.2, 4.4, 7.2, 10.5] : [0.4, 2.2, 4.4];
+        for (const rz of ringPositions) {
           const rMesh = new THREE.Mesh(this.beamPulseRingGeo, ringMat);
           rMesh.position.z = rz;
+          if (lc.weaponLevel >= 3) rMesh.scale.setScalar(1.65);
           beamGroup.add(rMesh);
         }
 

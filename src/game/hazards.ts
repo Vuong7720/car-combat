@@ -1,45 +1,20 @@
 import * as THREE from 'three';
-import { MATCH, PHYSICS } from '../config/constants';
+import { PHYSICS } from '../config/constants';
 import { ElectricTrapInstance, SpringPadInstance } from '../models/props';
 import { CarEntity } from './types';
 
 export interface HazardCallbacks {
   onSpringLaunch: (car: CarEntity) => void;
   onTrapHit: (car: CarEntity) => void;
-  onRingDamage: (car: CarEntity, dmg: number) => void;
 }
 
 export class HazardSystem {
-  private ringMesh: THREE.Mesh;
-  private ringRadius = 56;
   private trapCooldowns = new Map<string, number>();
 
-  constructor(scene: THREE.Scene) {
-    const ringGeo = new THREE.CylinderGeometry(1, 1, 5.5, 48, 1, true);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: '#ff2a55',
-      transparent: true,
-      opacity: 0.32,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    this.ringMesh = new THREE.Mesh(ringGeo, ringMat);
-    this.ringMesh.position.y = 2.75;
-    this.ringMesh.visible = false;
-    scene.add(this.ringMesh);
-  }
-
-  getRingRadius(timeRemaining: number): number {
-    if (timeRemaining > MATCH.SUDDEN_DEATH_TIME) {
-      return 190;
-    }
-    const t = 1 - Math.max(0, timeRemaining) / MATCH.SUDDEN_DEATH_TIME;
-    return THREE.MathUtils.lerp(178, MATCH.MIN_RING_RADIUS, t);
-  }
+  constructor(_scene: THREE.Scene) {}
 
   update(
     dt: number,
-    timeRemaining: number,
     cars: CarEntity[],
     springPads: SpringPadInstance[],
     electricTraps: ElectricTrapInstance[],
@@ -49,16 +24,6 @@ export class HazardSystem {
     for (const [key, val] of this.trapCooldowns.entries()) {
       if (val - dt <= 0) this.trapCooldowns.delete(key);
       else this.trapCooldowns.set(key, val - dt);
-    }
-
-    // Sudden Death Ring
-    const suddenDeath = timeRemaining <= MATCH.SUDDEN_DEATH_TIME;
-    this.ringMesh.visible = suddenDeath;
-    if (suddenDeath) {
-      this.ringRadius = this.getRingRadius(timeRemaining);
-      this.ringMesh.scale.set(this.ringRadius, 1, this.ringRadius);
-      (this.ringMesh.material as THREE.MeshBasicMaterial).opacity =
-        0.26 + 0.1 * Math.sin(performance.now() * 0.008);
     }
 
     for (const car of cars) {
@@ -95,14 +60,6 @@ export class HazardSystem {
               cb.onTrapHit(car);
             }
           }
-        }
-      }
-
-      // Sudden Death Ring continuous damage
-      if (suddenDeath) {
-        const distFromCenter = Math.hypot(car.x, car.z);
-        if (distFromCenter > this.ringRadius) {
-          cb.onRingDamage(car, 20 * dt);
         }
       }
     }

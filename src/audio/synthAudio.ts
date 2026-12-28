@@ -106,19 +106,20 @@ export class SynthAudio {
   }
 
   playMortar() {
-    if (!this.canPlay('mortar', 150) || !this.ctx) return;
+    if (!this.canPlay('mortar', 70) || !this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(190, now);
-    osc.frequency.exponentialRampToValueAtTime(55, now + 0.18);
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(260, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.16);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.19);
+    osc.stop(now + 0.17);
+    this.playNoiseBurst(0.14, 950, 0.08, 'bandpass');
   }
 
   playSaw() {
@@ -160,8 +161,8 @@ export class SynthAudio {
   }
 
   playExplosion() {
-    if (!this.canPlay('explosion', 110) || !this.ctx) return;
-    this.playNoiseBurst(0.35, 380, 0.2);
+    if (!this.canPlay('explosion', 70) || !this.ctx) return;
+    this.playNoiseBurst(0.32, 360, 0.19);
   }
 
   playLevelUp() {

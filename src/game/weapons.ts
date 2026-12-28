@@ -3,7 +3,7 @@ import { ARENA, PHYSICS } from '../config/constants';
 import { CarEntity } from './types';
 
 export interface Projectile {
-  kind: 'bullet' | 'missile' | 'mortar' | 'mine' | 'bomb';
+  kind: 'bullet' | 'missile' | 'rocket' | 'mortar' | 'mine' | 'bomb';
   ownerId: string;
   x: number;
   y: number;
@@ -46,6 +46,16 @@ interface LaserCharge {
   sightMesh: THREE.Mesh;
 }
 
+interface RocketSalvo {
+  ownerId: string;
+  remaining: number;
+  interval: number;
+  timer: number;
+  shotIndex: number;
+  damage: number;
+  aoeRadius: number;
+}
+
 export interface WeaponCallbacks {
   onDamage: (victim: CarEntity, attackerId: string, dmg: number, knockX: number, knockZ: number) => void;
   onExplosion: (x: number, y: number, z: number, color: string, scale: number) => void;
@@ -58,6 +68,7 @@ export class WeaponSystem {
   private projectiles: Projectile[] = [];
   private beams: LaserBeam[] = [];
   private laserCharges: LaserCharge[] = [];
+  private rocketSalvos: RocketSalvo[] = [];
   private group = new THREE.Group();
   private shotCounters = new Map<string, number>();
 
@@ -130,7 +141,90 @@ export class WeaponSystem {
     this.projectiles = [];
     this.beams = [];
     this.laserCharges = [];
+    this.rocketSalvos = [];
     this.shotCounters.clear();
+  }
+
+  private spawnTankRocket(
+    car: CarEntity,
+    shotIndex: number,
+    damage: number,
+    aoeRadius: number,
+    cb: WeaponCallbacks
+  ) {
+    const giantMult = car.giantTimer > 0 ? 1.5 : 1.0;
+    // Alternate left pod (-1.0), right pod (+1.0), and center barrel (0)
+    const sidePattern = [-0.95, 0.95, 0];
+    const spreadPattern = [-0.055, 0.055, 0];
+    const slot = shotIndex % 3;
+
+    const launchYaw = car.aimYaw + spreadPattern[slot];
+    const dirX = Math.sin(launchYaw);
+    const dirZ = Math.cos(launchYaw);
+    const rightX = Math.cos(car.aimYaw);
+    const rightZ = -Math.sin(car.aimYaw);
+
+    const lateral = sidePattern[slot] * giantMult;
+    const muzzleX = car.x + Math.sin(car.aimYaw) * (2.0 * giantMult) + rightX * lateral;
+    const muzzleY = car.y + (slot === 2 ? 2.05 : 1.92) * giantMult;
+    const muzzleZ = car.z + Math.cos(car.aimYaw) * (2.0 * giantMult) + rightZ * lateral;
+
+    // Chunky explosive rocket mesh: steel body + fiery glowing warhead + bright flame thruster
+    const rGroup = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: '#334155',
+      roughness: 0.38,
+      metalness: 0.78,
+    });
+    const noseMat = new THREE.MeshStandardMaterial({
+      color: '#fff3b0',
+      emissive: '#ff4d00',
+      emissiveIntensity: 2.2,
+    });
+    const thrustMat = new THREE.MeshBasicMaterial({
+      color: '#ffbe0b',
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    rGroup.add(new THREE.Mesh(this.missileBodyGeo, bodyMat));
+    const nose = new THREE.Mesh(this.missileNoseGeo, noseMat);
+    nose.position.z = 0.65;
+    rGroup.add(nose);
+    const thrust = new THREE.Mesh(this.missileThrusterGeo, thrustMat);
+    thrust.position.z = -0.82;
+    rGroup.add(thrust);
+    rGroup.scale.setScalar(1.32);
+
+    rGroup.position.set(muzzleX, muzzleY, muzzleZ);
+    rGroup.rotation.y = launchYaw;
+    this.group.add(rGroup);
+
+    cb.onMuzzleFlash(muzzleX, muzzleY, muzzleZ, launchYaw, '#ff7b00', 1.25);
+
+    const speed = 35;
+    this.projectiles.push({
+      kind: 'rocket',
+      ownerId: car.id,
+      x: muzzleX,
+      y: muzzleY,
+      z: muzzleZ,
+      vx: dirX * speed,
+      vy: 0,
+      vz: dirZ * speed,
+      damage,
+      radius: 0.85,
+      bouncesLeft: 0,
+      aoeRadius,
+      life: 1.35,
+      maxLife: 1.35,
+      elapsed: 0,
+      trailTimer: 0,
+      mesh: rGroup,
+      mats: [bodyMat, noseMat, thrustMat],
+    });
+    cb.onSound('shoot_mortar');
   }
 
   /**
@@ -481,84 +575,24 @@ export class WeaponSystem {
             });
           }
         } else if (car.spec.id === 'tank') {
-          // Lobbed Fiery Siege Mortar Shell with animated countdown ground telegraph
-          const distToTarget = target
-            ? Math.min(car.spec.weaponRange, Math.hypot(target.x - car.x, target.z - car.z))
-            : 20;
-          const flightTime = 1.05;
-          const hSpeed = distToTarget / flightTime;
-          const muzzleY = car.y + 2.12 * giantMult;
-          const vy = (0.5 * PHYSICS.GRAVITY * flightTime * flightTime - (muzzleY - 0.25)) / flightTime;
+          // Salvo Rocket Pod: fires a rapid burst of 2 rockets (3 rockets at Weapon Lv2+)
+          const salvoCount = car.weaponLevel >= 2 ? 3 : 2;
+          const aoeRadius = car.weaponLevel >= 2 ? 4.4 : 3.8;
+          const perRocketDmg = car.spec.weaponDamage * dmgMult;
 
-          const landX = car.x + dirX * distToTarget;
-          const landZ = car.z + dirZ * distToTarget;
-          const aoeRadius = 4.8;
-          const { warningGroup, warningFill, warningMats } = this.createGroundTelegraph(
-            landX,
-            landZ,
-            aoeRadius,
-            '#ff5400'
-          );
-
-          // Multi-layer artillery shell (steel casing + glowing nose + additive flame tail)
-          const shellGroup = new THREE.Group();
-          const casingMat = new THREE.MeshStandardMaterial({
-            color: '#283244',
-            roughness: 0.42,
-            metalness: 0.8,
-          });
-          const noseMat = new THREE.MeshStandardMaterial({
-            color: '#fff3b0',
-            emissive: '#ff5400',
-            emissiveIntensity: 2.1,
-          });
-          const tailMat = new THREE.MeshBasicMaterial({
-            color: '#ff9f1c',
-            transparent: true,
-            opacity: 0.75,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          });
-          shellGroup.add(new THREE.Mesh(this.mortarBodyGeo, casingMat));
-          const nose = new THREE.Mesh(this.mortarNoseGeo, noseMat);
-          nose.position.z = 0.42;
-          shellGroup.add(nose);
-          const tail = new THREE.Mesh(this.mortarTailGeo, tailMat);
-          tail.position.z = -0.88;
-          shellGroup.add(tail);
-
-          const muzzleX = car.x + dirX * (2.45 * giantMult);
-          const muzzleZ = car.z + dirZ * (2.45 * giantMult);
-          shellGroup.position.set(muzzleX, muzzleY, muzzleZ);
-          this.group.add(shellGroup);
-
-          cb.onMuzzleFlash(muzzleX, muzzleY, muzzleZ, car.aimYaw, '#ff9f1c', 1.45);
-
-          this.projectiles.push({
-            kind: 'mortar',
-            ownerId: car.id,
-            x: muzzleX,
-            y: muzzleY,
-            z: muzzleZ,
-            vx: dirX * hSpeed,
-            vy,
-            vz: dirZ * hSpeed,
-            damage: car.spec.weaponDamage * dmgMult,
-            radius: 0.75,
-            bouncesLeft: 0,
-            aoeRadius,
-            life: 2.5,
-            maxLife: 2.5,
-            flightTime,
-            elapsed: 0,
-            trailTimer: 0,
-            mesh: shellGroup,
-            mats: [casingMat, noseMat, tailMat],
-            warningGroup,
-            warningFill,
-            warningMats,
-          });
-          cb.onSound('shoot_mortar');
+          // Fire the 1st rocket immediately, queue the rest at 0.13s intervals for "bùm bùm bùm" rhythm
+          this.spawnTankRocket(car, 0, perRocketDmg, aoeRadius, cb);
+          if (salvoCount > 1) {
+            this.rocketSalvos.push({
+              ownerId: car.id,
+              remaining: salvoCount - 1,
+              interval: 0.13,
+              timer: 0.13,
+              shotIndex: 1,
+              damage: perRocketDmg,
+              aoeRadius,
+            });
+          }
         } else if (car.spec.id === 'rc') {
           // Track-then-Lock Pulse Railgun starting cleanly at dorsal railgun muzzle
           const spread = car.isPlayer ? 0 : 0.04;
@@ -598,6 +632,27 @@ export class WeaponSystem {
             lockWindow: 0.08,
             sightMesh,
           });
+        }
+      }
+    }
+
+    // Update Pending Tank Rocket Salvos
+    for (let i = this.rocketSalvos.length - 1; i >= 0; i--) {
+      const s = this.rocketSalvos[i];
+      const owner = cars.find((c) => c.id === s.ownerId);
+      if (!owner || !owner.alive || owner.stunTimer > 0) {
+        this.rocketSalvos.splice(i, 1);
+        continue;
+      }
+      s.timer -= dt;
+      if (s.timer <= 0) {
+        this.spawnTankRocket(owner, s.shotIndex, s.damage, s.aoeRadius, cb);
+        s.shotIndex++;
+        s.remaining--;
+        if (s.remaining <= 0) {
+          this.rocketSalvos.splice(i, 1);
+        } else {
+          s.timer = s.interval;
         }
       }
     }
@@ -776,6 +831,45 @@ export class WeaponSystem {
         }
       }
 
+      // Tank Salvo Rocket: fast flight with gentle forward-cone soft-homing + fire & smoke trail
+      if (p.kind === 'rocket') {
+        const curSpd = Math.hypot(p.vx, p.vz) || 1;
+        const curDirX = p.vx / curSpd;
+        const curDirZ = p.vz / curSpd;
+        let bestTarget: CarEntity | null = null;
+        let bestD = 22;
+        for (const c of cars) {
+          if (c.id === p.ownerId || !c.alive) continue;
+          const dx = c.x - p.x;
+          const dz = c.z - p.z;
+          const d = Math.hypot(dx, dz);
+          if (d < bestD && d > 0.1) {
+            const dot = (dx / d) * curDirX + (dz / d) * curDirZ;
+            if (dot > 0.35) {
+              bestD = d;
+              bestTarget = c;
+            }
+          }
+        }
+        const targetSpeed = Math.min(40, curSpd + 14 * dt);
+        if (bestTarget) {
+          const desiredX = ((bestTarget.x - p.x) / bestD) * targetSpeed;
+          const desiredZ = ((bestTarget.z - p.z) / bestD) * targetSpeed;
+          p.vx = THREE.MathUtils.lerp(p.vx, desiredX, dt * 4.2);
+          p.vz = THREE.MathUtils.lerp(p.vz, desiredZ, dt * 4.2);
+        } else {
+          p.vx = curDirX * targetSpeed;
+          p.vz = curDirZ * targetSpeed;
+        }
+        p.mesh.rotation.y = Math.atan2(p.vx, p.vz);
+
+        if (p.trailTimer <= 0) {
+          p.trailTimer = 0.03;
+          cb.onTrail(p.x, p.y, p.z, '#ff6b00', 0.42, 0.2, true);
+          cb.onTrail(p.x, p.y, p.z, '#cbd5e1', 0.36, 0.28, false);
+        }
+      }
+
       if (p.kind === 'mortar') {
         p.vy -= PHYSICS.GRAVITY * dt;
         if (p.trailTimer <= 0) {
@@ -807,6 +901,17 @@ export class WeaponSystem {
       }
 
       let remove = p.life <= 0;
+      let explodeRocket = false;
+
+      // Wall impact for rockets (detonates with AoE!)
+      if (p.kind === 'rocket') {
+        if (Math.abs(p.x) > ARENA.HALF_W - 0.6 || Math.abs(p.z) > ARENA.HALF_D - 0.6) {
+          explodeRocket = true;
+          remove = true;
+        } else if (remove) {
+          explodeRocket = true;
+        }
+      }
 
       // Wall bounce for bullets (with heading rotation update!)
       if (p.kind === 'bullet') {
@@ -856,8 +961,8 @@ export class WeaponSystem {
         remove = true;
       }
 
-      // Direct hit check (bullets, missiles, mines)
-      if (!remove && (p.kind === 'bullet' || p.kind === 'missile' || p.kind === 'mine')) {
+      // Direct hit check (bullets, missiles, rockets, mines)
+      if (!remove && (p.kind === 'bullet' || p.kind === 'missile' || p.kind === 'rocket' || p.kind === 'mine')) {
         for (const c of cars) {
           if (!c.alive || c.id === p.ownerId) continue;
           if (p.kind === 'mine' && c.y > 0.9) continue;
@@ -866,12 +971,17 @@ export class WeaponSystem {
           const dz = c.z - p.z;
           if (dx * dx + dz * dz < hitR * hitR) {
             // Reflect shield check!
-            if (c.reflectTimer > 0 && p.kind === 'bullet') {
+            if (c.reflectTimer > 0 && (p.kind === 'bullet' || p.kind === 'rocket')) {
               p.ownerId = c.id;
               p.vx = -p.vx;
               p.vz = -p.vz;
               p.mesh.rotation.y = Math.atan2(p.vx, p.vz);
               p.life = 1.0;
+              break;
+            }
+            if (p.kind === 'rocket') {
+              explodeRocket = true;
+              remove = true;
               break;
             }
             const d = Math.hypot(dx, dz) || 1;
@@ -882,6 +992,25 @@ export class WeaponSystem {
             }
             remove = true;
             break;
+          }
+        }
+      }
+
+      // Rocket AoE detonation ("nổ bùm bùm")
+      if (explodeRocket) {
+        cb.onExplosion(p.x, Math.max(0.45, p.y * 0.45), p.z, '#ff6b00', p.aoeRadius * 1.3);
+        cb.onSound('explosion');
+        for (const c of cars) {
+          if (!c.alive || c.id === p.ownerId) continue;
+          const dx = c.x - p.x;
+          const dz = c.z - p.z;
+          const d = Math.hypot(dx, dz);
+          const effectiveR = p.aoeRadius + c.spec.radius * (c.giantTimer > 0 ? 1.5 : 1);
+          if (d < effectiveR) {
+            const nx = d > 0.01 ? dx / d : 0;
+            const nz = d > 0.01 ? dz / d : 1;
+            const falloff = 1 - 0.4 * THREE.MathUtils.clamp(d / effectiveR, 0, 1);
+            cb.onDamage(c, p.ownerId, p.damage * falloff, nx * 13, nz * 13);
           }
         }
       }

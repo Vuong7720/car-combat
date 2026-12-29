@@ -86,6 +86,257 @@ body,
   gap: 12px;
 }
 
+.brand-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.brand-pill {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  color: #0f172a;
+  background: linear-gradient(90deg, #00f5d4, #38bdf8);
+  padding: 2px 10px;
+  border-radius: 999px;
+  margin-bottom: 5px;
+}
+
+.header-right-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-name-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  backdrop-filter: blur(8px);
+}
+
+.name-chip-icon {
+  font-size: 0.85rem;
+}
+
+.header-name-input {
+  width: 112px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #ffe066;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.mode-cta-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.mp-btn {
+  padding: 14px 22px;
+  font-size: 1.05rem;
+  color: #0f172a;
+  background: linear-gradient(180deg, #38bdf8 0%, #00f5d4 100%);
+  border: 2px solid #e0f2fe;
+}
+
+/* Multiplayer Room Lobby Modal */
+.mp-modal-card {
+  width: min(470px, 92vw);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.mp-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.mp-label {
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #8be9fd;
+  white-space: nowrap;
+  letter-spacing: 0.8px;
+}
+
+.mp-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  background: rgba(9, 14, 26, 0.9);
+  color: #ffffff;
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  outline: none;
+}
+
+.mp-code-input {
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 3px;
+  font-size: 1.08rem;
+  color: #ffe066;
+}
+
+.mp-modes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.mp-mode-box {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mp-box-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.95rem;
+  color: #ffe066;
+}
+
+.mp-box-desc {
+  font-size: 0.74rem;
+  color: #cbd5e1;
+  line-height: 1.38;
+}
+
+.room-code-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(0, 245, 212, 0.12);
+  border: 1.5px solid rgba(0, 245, 212, 0.6);
+  border-radius: 14px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  text-align: left;
+}
+
+.room-code-label {
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: #8be9fd;
+  letter-spacing: 0.8px;
+}
+
+.room-code-value {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.8rem;
+  font-weight: 700;
+  color: #ffe066;
+  letter-spacing: 4px;
+  line-height: 1.05;
+}
+
+.lobby-player-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 132px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
+.lobby-player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.lobby-player-row.is-me {
+  border-color: #ffe066;
+  background: rgba(255, 224, 102, 0.12);
+}
+
+.lobby-note {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  margin-bottom: 8px;
+}
+
+.lobby-car-picker {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.lobby-car-chip {
+  padding: 6px 4px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.88);
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lobby-car-chip.selected {
+  background: rgba(56, 189, 248, 0.22);
+  color: #ffffff;
+}
+
+.lobby-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-wait-pill {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #8be9fd;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.lobby-status-msg {
+  margin-top: 10px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #00f5d4;
+}
+
+.lobby-error-msg {
+  margin-top: 10px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #ff4d6d;
+}
+
 .menu-drawer-trigger {
   padding: 10px 18px;
   font-size: 0.92rem;
@@ -1144,6 +1395,43 @@ body.is-touch .setting-pill {
 body.is-touch .menu-drawer-trigger {
   padding: 7px 13px;
   font-size: 0.8rem;
+}
+
+body.is-touch .brand-pill {
+  font-size: 0.58rem;
+  padding: 1px 8px;
+  margin-bottom: 3px;
+}
+
+body.is-touch .player-name-chip {
+  padding: 5px 9px;
+}
+
+body.is-touch .header-name-input {
+  width: 84px;
+  font-size: 0.78rem;
+}
+
+body.is-touch .mode-cta-row {
+  gap: 7px;
+}
+
+body.is-touch .play-btn {
+  padding: 10px 16px;
+  font-size: 0.96rem;
+}
+
+body.is-touch .mp-btn {
+  padding: 10px 14px;
+  font-size: 0.88rem;
+}
+
+body.is-touch .mp-modal-card {
+  padding: 13px 15px;
+}
+
+body.is-touch .room-code-value {
+  font-size: 1.4rem;
 }
 
 body.is-touch .leaderboard-table th,

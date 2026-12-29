@@ -12,6 +12,7 @@ import { MatchManager } from './game/matchManager';
 import { PowerupSystem } from './game/powerups';
 import { WeaponSystem } from './game/weapons';
 import { SynthAudio } from './audio/synthAudio';
+import { MultiplayerRoom, RosterEntry, NetRole } from './net/multiplayer';
 import { createHUD, HUDController } from './ui/hud';
 import { renderEndScreen, renderExitedScreen, renderStartMenu } from './ui/menus';
 import { createTouchControls, TouchControlsController } from './ui/touchControls';
@@ -54,10 +55,56 @@ const match = new MatchManager(
 type GameMode = 'menu' | 'playing' | 'ended' | 'exited';
 let mode: GameMode = 'menu';
 let selectedCar: CarTypeId = 'buggy';
+let playerName = localStorage.getItem('apex_player_name') || 'TAY ĐUA 01';
 let autoAim = true;
 let paused = false;
 let hud: HUDController | null = null;
 let touchControls: TouchControlsController | null = null;
+
+// Multiplayer Lobby UI state
+const initialUrlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase().slice(0, 6) || '';
+let mpModalOpen = initialUrlRoom.length >= 4;
+let joinCodePrefill = initialUrlRoom;
+let lobbyStatus = '';
+let lobbyError = '';
+
+const mp = new MultiplayerRoom({
+  onLobbyUpdate: () => {
+    if (mode === 'menu') {
+      renderCurrentStartMenu();
+    }
+  },
+  onMatchStart: (roster, role, myId) => {
+    startMultiplayerMatch(roster, role, myId);
+  },
+  onSnapshot: (snap) => {
+    match.receiveSnapshot(snap);
+  },
+  onFx: (ev) => {
+    if (hud) match.receiveFx(ev, hud);
+  },
+  onUpgradeOffer: (options) => {
+    if (hud) match.receiveClientUpgradeOffer(options, hud);
+  },
+  onRemoteUpgradePick: (playerId, index) => {
+    match.applyRemoteUpgradePick(playerId, index);
+  },
+  onMatchEnd: () => {
+    if (mode === 'playing') endGame();
+  },
+  onError: (msg) => {
+    lobbyError = msg;
+    lobbyStatus = '';
+    if (mode === 'menu') renderCurrentStartMenu();
+  },
+  onRoomClosed: (reason) => {
+    lobbyError = reason;
+    lobbyStatus = '';
+    mpModalOpen = true;
+    showMenu();
+  },
+});
+match.setMultiplayer(mp);
 
 // Sync mobile/portrait classes, PWA install hook & wire rotate overlay button
 initPWAInstall();
@@ -102,6 +149,7 @@ function exitGame() {
   keys.clear();
   mouseDown = false;
   audio.updateEngine(false, 0, false);
+  mp.leaveRoom(true);
   if (touchControls) {
     touchControls.destroy();
     touchControls = null;
@@ -119,6 +167,123 @@ function exitGame() {
   });
 }
 
+function renderCurrentStartMenu() {
+  renderStartMenu(
+    uiRoot,
+    {
+      selectedCar,
+      playerName,
+      mpModalOpen,
+      roomCode: mp.roomCode,
+      joinCodePrefill,
+      role: mp.role,
+      myId: mp.myId,
+      lobbyPlayers: mp.players,
+      lobbyStatus,
+      lobbyError,
+    },
+    {
+      onSelectCar: (id) => {
+        selectedCar = id;
+        setPreviewCar(id);
+        if (mp.role === 'host' || mp.role === 'client') {
+          mp.updateLocalCar(playerName, selectedCar);
+        }
+        renderCurrentStartMenu();
+      },
+      onChangeName: (name) => {
+        playerName = name.slice(0, 14);
+        localStorage.setItem('apex_player_name', playerName);
+        if (mp.role === 'host' || mp.role === 'client') {
+          mp.updateLocalCar(playerName, selectedCar);
+        }
+      },
+      onStartSolo: () => {
+        mp.leaveRoom(true);
+        mpModalOpen = false;
+        startSoloGame();
+      },
+      onOpenMultiplayer: () => {
+        mpModalOpen = true;
+        lobbyError = '';
+        lobbyStatus = '';
+        renderCurrentStartMenu();
+      },
+      onCloseMultiplayer: () => {
+        if (mp.role === 'solo') {
+          mpModalOpen = false;
+          renderCurrentStartMenu();
+        } else {
+          mp.leaveRoom(true);
+          mpModalOpen = false;
+          lobbyStatus = '';
+          lobbyError = '';
+          renderCurrentStartMenu();
+        }
+      },
+      onCreateRoom: async () => {
+        lobbyError = '';
+        lobbyStatus = 'Đang khởi tạo phòng WebRTC...';
+        renderCurrentStartMenu();
+        try {
+          await mp.createRoom(playerName || 'HOST-01', selectedCar);
+          lobbyStatus = '';
+          renderCurrentStartMenu();
+        } catch (err) {
+          lobbyStatus = '';
+          lobbyError = err instanceof Error ? err.message : 'Lỗi tạo phòng.';
+          renderCurrentStartMenu();
+        }
+      },
+      onJoinRoom: async (code) => {
+        joinCodePrefill = code.toUpperCase();
+        lobbyError = '';
+        lobbyStatus = `Đang kết nối vào phòng ${joinCodePrefill}...`;
+        renderCurrentStartMenu();
+        try {
+          await mp.joinRoom(code, playerName || 'RACER', selectedCar);
+          lobbyStatus = '';
+          renderCurrentStartMenu();
+        } catch (err) {
+          lobbyStatus = '';
+          lobbyError = err instanceof Error ? err.message : 'Không vào được phòng.';
+          renderCurrentStartMenu();
+        }
+      },
+      onLeaveRoom: () => {
+        mp.leaveRoom(true);
+        lobbyStatus = '';
+        lobbyError = '';
+        renderCurrentStartMenu();
+      },
+      onCopyInviteLink: async () => {
+        const url = mp.getInviteUrl();
+        try {
+          await navigator.clipboard.writeText(url);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      onHostStartMatch: () => {
+        if (mp.role !== 'host') return;
+        const roster = match.buildMultiplayerRoster(mp.players);
+        mp.hostStartMatch(roster);
+      },
+      onToggleMute: () => audio.toggleMute(),
+      isMuted: () => audio.isMuted(),
+      onToggleQuality: () => {
+        const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
+        gfx.setQuality(next);
+        return next;
+      },
+      getQuality: () => gfx.getQuality(),
+      onToggleFullscreen: toggleFullscreen,
+      onExitGame: exitGame,
+    }
+  );
+}
+
 function showMenu() {
   mode = 'menu';
   paused = false;
@@ -130,27 +295,10 @@ function showMenu() {
   hud = null;
   match.cleanup();
   setPreviewCar(selectedCar);
-  renderStartMenu(uiRoot, selectedCar, {
-    onSelectCar: (id) => {
-      selectedCar = id;
-      setPreviewCar(id);
-      showMenu();
-    },
-    onStartMatch: startGame,
-    onToggleMute: () => audio.toggleMute(),
-    isMuted: () => audio.isMuted(),
-    onToggleQuality: () => {
-      const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
-      gfx.setQuality(next);
-      return next;
-    },
-    getQuality: () => gfx.getQuality(),
-    onToggleFullscreen: toggleFullscreen,
-    onExitGame: exitGame,
-  });
+  renderCurrentStartMenu();
 }
 
-function startGame() {
+function prepareMatchHUD() {
   audio.unlock();
   paused = false;
   const touch = isTouchDevice();
@@ -179,8 +327,21 @@ function startGame() {
     },
     toggleFullscreen,
     () => setPausedState(!paused),
-    () => startGame(),
-    () => showMenu(),
+    () => {
+      if (mp.role === 'host') {
+        const roster = match.buildMultiplayerRoster(mp.players);
+        mp.hostStartMatch(roster);
+      } else if (mp.role === 'solo') {
+        startSoloGame();
+      } else {
+        setPausedState(false);
+      }
+    },
+    () => {
+      mp.leaveRoom(true);
+      mpModalOpen = false;
+      showMenu();
+    },
     () => exitGame(),
     () => {
       const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
@@ -193,7 +354,17 @@ function startGame() {
   if (touch) {
     touchControls = createTouchControls(uiRoot);
   }
-  match.startMatch(selectedCar);
+}
+
+function startSoloGame() {
+  prepareMatchHUD();
+  match.startMatch(selectedCar, playerName || 'BẠN');
+}
+
+function startMultiplayerMatch(roster: RosterEntry[], role: NetRole, myId: string) {
+  mpModalOpen = false;
+  prepareMatchHUD();
+  match.startMatchFromRoster(roster, role, myId);
 }
 
 function endGame() {
@@ -207,9 +378,19 @@ function endGame() {
     uiRoot,
     match.cars,
     () => {
-      startGame();
+      if (mp.role === 'host') {
+        const roster = match.buildMultiplayerRoster(mp.players);
+        mp.hostStartMatch(roster);
+      } else if (mp.role === 'client') {
+        mpModalOpen = true;
+        showMenu();
+      } else {
+        startSoloGame();
+      }
     },
     () => {
+      mp.leaveRoom(true);
+      mpModalOpen = false;
       showMenu();
     }
   );

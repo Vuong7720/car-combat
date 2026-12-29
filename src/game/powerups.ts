@@ -250,6 +250,138 @@ export class PowerupSystem {
       : 0;
   }
 
+  getCrateVisualState(): { active: boolean; y: number; countdown: number } {
+    return {
+      active: this.crateActive,
+      y: this.crateY,
+      countdown: this.getCountdown(),
+    };
+  }
+
+  syncClientVisuals(
+    dt: number,
+    elapsed: number,
+    timeRemaining: number,
+    cars: CarEntity[],
+    crateActive: boolean,
+    crateY: number,
+    xpPositions: [number, number][],
+    corePositions: [number, number][],
+    activeZones: ActiveExtractionZone[]
+  ) {
+    // 1. Sync XP orb meshes
+    while (this.orbs.length > xpPositions.length) {
+      const old = this.orbs.pop()!;
+      this.group.remove(old.mesh);
+    }
+    while (this.orbs.length < xpPositions.length) {
+      const mesh = new THREE.Mesh(this.orbGeo, this.orbMat);
+      this.group.add(mesh);
+      this.orbs.push({ x: 0, z: 0, value: 0, life: 10, mesh });
+    }
+    for (let i = 0; i < xpPositions.length; i++) {
+      const [x, z] = xpPositions[i];
+      const o = this.orbs[i];
+      o.x = x;
+      o.z = z;
+      o.mesh.position.set(x, 0.65 + Math.sin(elapsed * 4 + i) * 0.15, z);
+      o.mesh.rotation.y += dt * 3.5;
+    }
+
+    // 2. Sync Dropped Core orb meshes
+    while (this.coreOrbs.length > corePositions.length) {
+      const old = this.coreOrbs.pop()!;
+      this.group.remove(old.mesh);
+    }
+    while (this.coreOrbs.length < corePositions.length) {
+      const mesh = new THREE.Mesh(this.coreGeo, this.coreMat);
+      this.group.add(mesh);
+      this.coreOrbs.push({ x: 0, z: 0, life: 10, mesh });
+    }
+    for (let i = 0; i < corePositions.length; i++) {
+      const [x, z] = corePositions[i];
+      const c = this.coreOrbs[i];
+      c.x = x;
+      c.z = z;
+      c.mesh.position.set(x, 1.15 + Math.sin(elapsed * 4.5 + i) * 0.25, z);
+      c.mesh.rotation.y += dt * 3.2;
+      c.mesh.rotation.x += dt * 1.4;
+    }
+
+    // 3. Sync Carried Core crystals behind each car
+    for (const car of cars) {
+      let pool = this.carriedCoreMeshes.get(car.id);
+      if (!pool) {
+        pool = [];
+        for (let k = 0; k < BOUNTY.MAX_CORES; k++) {
+          const m = new THREE.Mesh(this.carriedCoreGeo, this.carriedCoreMat);
+          m.visible = false;
+          this.group.add(m);
+          pool.push(m);
+        }
+        this.carriedCoreMeshes.set(car.id, pool);
+      }
+      const backX = -Math.sin(car.yaw);
+      const backZ = -Math.cos(car.yaw);
+      const rightX = Math.cos(car.yaw);
+      const rightZ = -Math.sin(car.yaw);
+      const giantScale = car.giantTimer > 0 ? 1.5 : 1.0;
+
+      for (let k = 0; k < BOUNTY.MAX_CORES; k++) {
+        const m = pool[k];
+        if (!car.alive || k >= car.cores) {
+          m.visible = false;
+          continue;
+        }
+        m.visible = true;
+        const spread = (k - (car.cores - 1) * 0.5) * 0.95;
+        const distBack = (2.7 + Math.floor(k / 3) * 0.85) * giantScale;
+        const bob = Math.sin(elapsed * 6 + k * 1.1) * 0.18;
+        m.position.set(
+          car.x + backX * distBack + rightX * spread,
+          car.y + 1.55 * giantScale + bob,
+          car.z + backZ * distBack + rightZ * spread
+        );
+        m.rotation.y = elapsed * 4 + k;
+        m.rotation.x = elapsed * 2.2;
+      }
+    }
+
+    // 4. Sync Center Crate
+    this.crateActive = crateActive;
+    this.crateY = crateY;
+    this.crateMesh.visible = crateActive;
+    if (crateActive) {
+      this.crateMesh.position.set(0, crateY + Math.sin(elapsed * 3) * 0.2, 0);
+      this.crateMesh.rotation.y += dt * 1.8;
+    }
+
+    // 5. Sync Extraction Zones
+    const isFinalOverdrive = timeRemaining <= MATCH.FINAL_OVERDRIVE_TIME;
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 7);
+    for (let idx = 0; idx < this.extractVisuals.length; idx++) {
+      const zCfg = BOUNTY.EXTRACTION_ZONES[idx];
+      const activeZ = activeZones.find((z) => z.label === zCfg.label);
+      const vis = this.extractVisuals[idx];
+      vis.group.visible = Boolean(activeZ);
+      if (!activeZ) continue;
+      let maxRatio = 0;
+      for (const car of cars) {
+        if (car.alive && car.extractProgress > 0) {
+          if (Math.hypot(car.x - zCfg.x, car.z - zCfg.z) <= BOUNTY.EXTRACTION_RADIUS + 2) {
+            maxRatio = Math.max(maxRatio, Math.min(1, car.extractProgress / BOUNTY.EXTRACTION_HOLD_TIME));
+          }
+        }
+      }
+      const zoneColor = maxRatio > 0 ? '#ffe066' : isFinalOverdrive ? '#ff9f1c' : '#00f5d4';
+      vis.ringMat.color.set(zoneColor);
+      vis.fillMat.color.set(zoneColor);
+      vis.beaconMat.color.set(zoneColor);
+      vis.beaconMat.opacity = 0.1 + pulse * 0.08 + maxRatio * 0.14;
+      vis.fillMesh.scale.setScalar(Math.max(0.12, maxRatio));
+    }
+  }
+
   spawnXP(x: number, z: number, count: number, valueEach = 18) {
     for (let i = 0; i < count; i++) {
       if (this.orbs.length > 65) {

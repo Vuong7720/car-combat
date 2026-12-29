@@ -25,6 +25,23 @@ import { PowerupSystem } from './powerups';
 import { CarEntity, KillFeedItem } from './types';
 import { WeaponSystem } from './weapons';
 import { vibrate } from '../utils/mobile';
+import {
+  LobbyPlayer,
+  MultiplayerRoom,
+  NET_FLAG_ALIVE,
+  NET_FLAG_GIANT,
+  NET_FLAG_HIT_FLASH,
+  NET_FLAG_NITRO,
+  NET_FLAG_OVERDRIVE,
+  NET_FLAG_REFLECT,
+  NET_FLAG_SPAWN_SHIELD,
+  NET_FLAG_SPIKES,
+  NetCarTuple,
+  NetFxEvent,
+  NetRole,
+  NetSnapshot,
+  RosterEntry,
+} from '../net/multiplayer';
 
 const SPAWN_POINTS: [number, number][] = [
   [0, 82],
@@ -37,9 +54,27 @@ const SPAWN_POINTS: [number, number][] = [
   [68, -76],
 ];
 
+const HUMAN_PALETTE: [string, string][] = [
+  ['#e61c3d', '#ffbe0b'],
+  ['#00f5d4', '#38bdf8'],
+  ['#f59e0b', '#ffffff'],
+  ['#a855f7', '#f472b6'],
+  ['#10b981', '#ffe066'],
+  ['#3b82f6', '#7dd3fc'],
+  ['#fb7185', '#fef08a'],
+  ['#fb923c', '#ffffff'],
+];
+
+function shortestAngleDiff(from: number, to: number): number {
+  let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
 export class MatchManager {
   cars: CarEntity[] = [];
   player!: CarEntity;
+  role: NetRole = 'solo';
   timeRemaining: number = MATCH.DURATION;
   elapsed = 0;
   killFeed: KillFeedItem[] = [];
@@ -47,6 +82,10 @@ export class MatchManager {
   private suddenDeathAnnounced = false;
   private finished = false;
   private pendingUpgradeChoices: UpgradeOption[] | null = null;
+  private remotePendingUpgrades = new Map<string, UpgradeOption[]>();
+  private net: MultiplayerRoom | null = null;
+  private snapshotAccum = 0;
+  private latestSnapshot: NetSnapshot | null = null;
 
   constructor(
     private scene: THREE.Scene,
@@ -60,8 +99,69 @@ export class MatchManager {
     private floatingUI: FloatingUISystem
   ) {}
 
-  startMatch(playerCarType: CarTypeId) {
+  setMultiplayer(net: MultiplayerRoom | null) {
+    this.net = net;
+  }
+
+  buildMultiplayerRoster(lobbyPlayers: LobbyPlayer[]): RosterEntry[] {
+    const roster: RosterEntry[] = [];
+    const totalSlots = MATCH.BOT_COUNT + 1; // 8 cars
+
+    // 1. Add all human players first
+    for (let i = 0; i < Math.min(lobbyPlayers.length, totalSlots); i++) {
+      const lp = lobbyPlayers[i];
+      const sp = SPAWN_POINTS[i % SPAWN_POINTS.length];
+      const [c1, c2] =
+        i === 0
+          ? [CAR_SPECS[lp.carType].defaultColor, CAR_SPECS[lp.carType].accentColor]
+          : HUMAN_PALETTE[i % HUMAN_PALETTE.length];
+      roster.push({
+        id: lp.id,
+        name: lp.name,
+        carType: lp.carType,
+        isHuman: true,
+        color: c1,
+        accentColor: c2,
+        numberStr: String(i + 1).padStart(2, '0'),
+        spawnX: sp[0],
+        spawnZ: sp[1],
+      });
+    }
+
+    // 2. Auto-fill remaining slots with AI bots up to 8 cars
+    const carTypes: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
+    let botIdx = 0;
+    while (roster.length < totalSlots) {
+      const slot = roster.length;
+      const prof = BOT_PROFILES[botIdx % BOT_PROFILES.length];
+      const sp = SPAWN_POINTS[slot % SPAWN_POINTS.length];
+      roster.push({
+        id: `bot_${botIdx}`,
+        name: prof.name,
+        carType: carTypes[(botIdx + 1) % carTypes.length],
+        isHuman: false,
+        color: prof.color,
+        accentColor: prof.accent,
+        numberStr: String(slot + 1).padStart(2, '0'),
+        spawnX: sp[0],
+        spawnZ: sp[1],
+      });
+      botIdx++;
+    }
+
+    return roster;
+  }
+
+  startMatch(playerCarType: CarTypeId, playerName = 'BẠN') {
+    const roster = this.buildMultiplayerRoster([
+      { id: 'player', name: playerName, carType: playerCarType, isHost: true },
+    ]);
+    this.startMatchFromRoster(roster, 'solo', 'player');
+  }
+
+  startMatchFromRoster(roster: RosterEntry[], role: NetRole, localPlayerId: string) {
     this.cleanup();
+    this.role = role;
     this.timeRemaining = MATCH.DURATION;
     this.elapsed = 0;
     this.killFeed = [];
@@ -69,42 +169,34 @@ export class MatchManager {
     this.suddenDeathAnnounced = false;
     this.finished = false;
     this.pendingUpgradeChoices = null;
+    this.remotePendingUpgrades.clear();
+    this.snapshotAccum = 0;
+    this.latestSnapshot = null;
     this.powerups.reset();
     this.weapons.clear();
 
-    // Create Player
-    const pSpec = CAR_SPECS[playerCarType];
-    this.player = this.createCarEntity(
-      'player',
-      'BẠN',
-      true,
-      playerCarType,
-      pSpec.defaultColor,
-      pSpec.accentColor,
-      '01',
-      SPAWN_POINTS[0][0],
-      SPAWN_POINTS[0][1]
-    );
-    this.cars.push(this.player);
-
-    // Create 6 AI Bots across all 4 classes
-    const carTypes: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
-    for (let i = 0; i < MATCH.BOT_COUNT; i++) {
-      const prof = BOT_PROFILES[i % BOT_PROFILES.length];
-      const botType = carTypes[(i + 1) % carTypes.length];
-      const sp = SPAWN_POINTS[(i + 1) % SPAWN_POINTS.length];
-      const bot = this.createCarEntity(
-        `bot_${i}`,
-        prof.name,
-        false,
-        botType,
-        prof.color,
-        prof.accent,
-        prof.number,
-        sp[0],
-        sp[1]
+    for (const r of roster) {
+      const isLocal = r.id === localPlayerId;
+      const car = this.createCarEntity(
+        r.id,
+        r.name,
+        isLocal,
+        r.isHuman,
+        r.carType,
+        r.color,
+        r.accentColor,
+        r.numberStr,
+        r.spawnX,
+        r.spawnZ
       );
-      this.cars.push(bot);
+      this.cars.push(car);
+      if (isLocal) {
+        this.player = car;
+      }
+    }
+    if (!this.player && this.cars.length > 0) {
+      this.player = this.cars[0];
+      this.player.isPlayer = true;
     }
   }
 
@@ -120,6 +212,7 @@ export class MatchManager {
     id: string,
     name: string,
     isPlayer: boolean,
+    isHuman: boolean,
     type: CarTypeId,
     color: string,
     accentColor: string,
@@ -136,6 +229,7 @@ export class MatchManager {
       id,
       name,
       isPlayer,
+      isHuman,
       spec,
       color,
       accentColor,
@@ -233,9 +327,76 @@ export class MatchManager {
     if (!this.pendingUpgradeChoices) return;
     const opt = this.pendingUpgradeChoices[idx];
     if (!opt) return;
-    this.applyUpgrade(this.player, opt);
+    if (this.role === 'client') {
+      this.net?.sendClientUpgradePick(idx);
+    } else {
+      this.applyUpgrade(this.player, opt);
+    }
     this.pendingUpgradeChoices = null;
     hud.hideUpgradeChoices();
+  }
+
+  applyRemoteUpgradePick(playerId: string, idx: number) {
+    if (this.role !== 'host') return;
+    const opts = this.remotePendingUpgrades.get(playerId);
+    const car = this.cars.find((c) => c.id === playerId);
+    if (!opts || !car) return;
+    const chosen = opts[idx] ?? opts[0];
+    if (chosen) {
+      this.applyUpgrade(car, chosen);
+    }
+    this.remotePendingUpgrades.delete(playerId);
+  }
+
+  receiveClientUpgradeOffer(options: UpgradeOption[], hud: HUDController) {
+    this.audio.playLevelUp();
+    this.floatingUI.spawnPopup('LEVEL UP!', this.player.x, this.player.y + 1.0, this.player.z, '#ffe066', 1.25);
+    this.particles.emitConfetti(this.player.x, this.player.y, this.player.z, 14);
+    this.pendingUpgradeChoices = options;
+    hud.showUpgradeChoices(options, (opt) => {
+      const idx = options.indexOf(opt);
+      this.net?.sendClientUpgradePick(Math.max(0, idx));
+      this.pendingUpgradeChoices = null;
+    });
+  }
+
+  receiveSnapshot(snap: NetSnapshot) {
+    this.latestSnapshot = snap;
+  }
+
+  receiveFx(ev: NetFxEvent, hud: HUDController) {
+    if (ev.fx === 'explosion') {
+      this.particles.emitShockwaveRing(ev.x, ev.y, ev.z, ev.color, ev.scale);
+      this.particles.emitSparks(ev.x, ev.y, ev.z, 10, ev.color);
+      if (this.player && Math.hypot(ev.x - this.player.x, ev.z - this.player.z) < 25) {
+        this.addShake(0.42);
+      }
+    } else if (ev.fx === 'toy_ko') {
+      this.particles.emitToyExplosion(ev.x, ev.y, ev.z, ev.color);
+      this.particles.emitConfetti(ev.x, ev.y, ev.z, 18);
+      this.audio.playExplosion();
+      this.audio.playCrowdCheer();
+      this.arena.triggerCheer(2.2);
+      if (this.player && Math.hypot(ev.x - this.player.x, ev.z - this.player.z) < 25) {
+        this.addShake(0.7);
+      }
+    } else if (ev.fx === 'popup') {
+      this.floatingUI.spawnPopup(ev.text, ev.x, ev.y, ev.z, ev.color, ev.scale);
+    } else if (ev.fx === 'banner') {
+      hud.showAnnouncement(ev.text, ev.duration);
+    } else if (ev.fx === 'muzzle') {
+      this.particles.emitMuzzleFlash(ev.x, ev.y, ev.z, ev.yaw, ev.color, ev.scale);
+    } else if (ev.fx === 'sound') {
+      if (ev.kind === 'bullet') this.audio.playBullet();
+      else if (ev.kind === 'laser') this.audio.playLaser();
+      else if (ev.kind === 'mortar') this.audio.playMortar();
+      else if (ev.kind === 'explosion') this.audio.playExplosion();
+      else if (ev.kind === 'saw') this.audio.playSaw();
+      else if (ev.kind === 'boing') this.audio.playBoing();
+      else if (ev.kind === 'crash') this.audio.playCrash();
+      else if (ev.kind === 'levelup') this.audio.playLevelUp();
+      else if (ev.kind === 'bank') this.audio.playBankSuccess();
+    }
   }
 
   private giveXP(car: CarEntity, amount: number, hud: HUDController) {
@@ -272,6 +433,9 @@ export class MatchManager {
           this.applyUpgrade(car, opt);
           this.pendingUpgradeChoices = null;
         });
+      } else if (car.isHuman && this.role === 'host') {
+        this.remotePendingUpgrades.set(car.id, shuffled);
+        this.net?.hostSendUpgradeOffer(car.id, shuffled);
       } else {
         this.applyUpgrade(car, shuffled[0]);
       }
@@ -327,6 +491,16 @@ export class MatchManager {
     this.particles.emitToyExplosion(victim.x, victim.y, victim.z, victim.color);
     this.particles.emitConfetti(victim.x, victim.y, victim.z, 20);
     this.floatingUI.spawnPopup('BOOM! KO', victim.x, victim.y + 1.0, victim.z, '#ff3b5c', 1.35);
+    this.net?.hostBroadcastFx({ fx: 'toy_ko', x: victim.x, y: victim.y, z: victim.z, color: victim.color });
+    this.net?.hostBroadcastFx({
+      fx: 'popup',
+      text: 'BOOM! KO',
+      x: victim.x,
+      y: victim.y + 1.0,
+      z: victim.z,
+      color: '#ff3b5c',
+      scale: 1.35,
+    });
     this.powerups.spawnXP(victim.x, victim.z, 4, 22);
     this.audio.playExplosion();
     this.audio.playCrowdCheer();
@@ -447,18 +621,27 @@ export class MatchManager {
   ) {
     if (this.finished) return;
 
+    // Client mode: send input to Host & smoothly interpolate Host snapshots at 60 FPS
+    if (this.role === 'client') {
+      this.updateClient(dt, hud, camera, autoAim);
+      return;
+    }
+
     this.elapsed += dt;
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     this.screenShake = Math.max(0, this.screenShake - dt * 2.8);
 
     if (this.timeRemaining <= MATCH.FINAL_OVERDRIVE_TIME && !this.suddenDeathAnnounced) {
       this.suddenDeathAnnounced = true;
-      hud.showAnnouncement('30 GIÂY CUỐI — FINAL OVERDRIVE: MỞ CẢ 2 TRẠM & x2 ĐIỂM NỘP LÕI!', 3.6);
+      const msg = '30 GIÂY CUỐI — FINAL OVERDRIVE: MỞ CẢ 2 TRẠM & x2 ĐIỂM NỘP LÕI!';
+      hud.showAnnouncement(msg, 3.6);
+      this.net?.hostBroadcastFx({ fx: 'banner', text: msg, duration: 3.6 });
     }
 
     if (this.timeRemaining <= 0) {
       this.finished = true;
       this.audio.updateEngine(false, 0, false);
+      this.net?.hostBroadcastMatchEnd();
       onMatchEnd();
       return;
     }
@@ -500,13 +683,23 @@ export class MatchManager {
     }
     const mostWantedId = mostWanted ? mostWanted.id : null;
 
-    // AI Bot Decisions
+    // AI Bot Decisions & Remote Human Inputs
     const crateAvail = this.powerups.isCrateAvailable();
     const xpOrbs = this.powerups.getOrbPositions();
     const coreOrbs = this.powerups.getCorePositions();
     const extractionZones = this.powerups.getActiveExtractionZones();
     for (const car of this.cars) {
-      if (!car.isPlayer) {
+      if (car.isHuman && !car.isPlayer) {
+        const remote = this.net?.getRemoteInput(car.id);
+        if (remote) {
+          car.input.moveX = remote.moveX;
+          car.input.moveZ = remote.moveZ;
+          car.input.nitro = remote.nitro;
+          car.input.fire = remote.fire;
+          car.input.aimWorldX = remote.aimWorldX;
+          car.input.aimWorldZ = remote.aimWorldZ;
+        }
+      } else if (!car.isHuman) {
         updateBotAI(
           car,
           this.cars,
@@ -621,12 +814,14 @@ export class MatchManager {
       onExplosion: (x, y, z, color, scale) => {
         this.particles.emitShockwaveRing(x, y, z, color, scale);
         this.particles.emitSparks(x, y, z, 10, color);
+        this.net?.hostBroadcastFx({ fx: 'explosion', x, y, z, color, scale });
         if (Math.hypot(x - this.player.x, z - this.player.z) < 22) {
           this.addShake(0.45);
         }
       },
       onMuzzleFlash: (x, y, z, yaw, color, scale) => {
         this.particles.emitMuzzleFlash(x, y, z, yaw, color, scale);
+        this.net?.hostBroadcastFx({ fx: 'muzzle', x, y, z, yaw, color, scale });
       },
       onTrail: (x, y, z, color, scale, life, additive) => {
         this.particles.emitTrailPuff(x, y, z, color, scale, life, additive);
@@ -780,5 +975,217 @@ export class MatchManager {
       autoAim,
       this.audio.isMuted()
     );
+
+    // Host broadcasts compact state snapshot at 20Hz to all connected peers
+    if (this.role === 'host' && this.net) {
+      this.snapshotAccum += dt;
+      if (this.snapshotAccum >= 0.05) {
+        this.snapshotAccum = 0;
+        this.broadcastSnapshot(activeExtracts, mostWantedId);
+      }
+    }
+  }
+
+  private broadcastSnapshot(activeExtracts: ReturnType<PowerupSystem['getActiveExtractionZones']>, mostWantedId: string | null) {
+    if (!this.net) return;
+    const carTuples: NetCarTuple[] = this.cars.map((c) => {
+      let flags = 0;
+      if (c.alive) flags |= NET_FLAG_ALIVE;
+      if (c.isUsingNitro) flags |= NET_FLAG_NITRO;
+      if (c.onOverdriveLane) flags |= NET_FLAG_OVERDRIVE;
+      if (c.giantTimer > 0) flags |= NET_FLAG_GIANT;
+      if (c.reflectTimer > 0) flags |= NET_FLAG_REFLECT;
+      if (c.spawnShieldTimer > 0) flags |= NET_FLAG_SPAWN_SHIELD;
+      if (c.rig.spikeBumper.visible) flags |= NET_FLAG_SPIKES;
+      if (c.hitFlashTimer > 0) flags |= NET_FLAG_HIT_FLASH;
+
+      return [
+        Math.round(c.x * 10) / 10,
+        Math.round(c.y * 10) / 10,
+        Math.round(c.z * 10) / 10,
+        Math.round(c.vx * 10) / 10,
+        Math.round(c.vz * 10) / 10,
+        Math.round(c.yaw * 100) / 100,
+        Math.round(c.aimYaw * 100) / 100,
+        Math.round(c.hp),
+        Math.round(c.maxHp),
+        Math.round(c.nitro),
+        Math.round(c.xp),
+        Math.round(c.nextLevelXp),
+        c.level,
+        c.weaponLevel,
+        c.cores,
+        c.bankedCores,
+        c.kills,
+        c.score,
+        flags,
+        Math.round(c.extractProgress * 100) / 100,
+        Math.round(c.respawnTimer * 10) / 10,
+      ];
+    });
+
+    const crateVis = this.powerups.getCrateVisualState();
+    const xpPositions: [number, number][] = this.powerups
+      .getOrbPositions()
+      .slice(0, 40)
+      .map((o) => [Math.round(o.x * 10) / 10, Math.round(o.z * 10) / 10]);
+    const corePositions: [number, number][] = this.powerups
+      .getCorePositions()
+      .map((o) => [Math.round(o.x * 10) / 10, Math.round(o.z * 10) / 10]);
+
+    this.net.hostBroadcastSnapshot({
+      t: Math.round(this.timeRemaining * 10) / 10,
+      e: Math.round(this.elapsed * 100) / 100,
+      cars: carTuples,
+      crateActive: crateVis.active,
+      crateY: Math.round(crateVis.y * 10) / 10,
+      crateCountdown: Math.round(crateVis.countdown * 10) / 10,
+      zones: activeExtracts,
+      xp: xpPositions,
+      cores: corePositions,
+      mw: mostWantedId,
+      kf: this.killFeed.slice(0, 4),
+    });
+  }
+
+  private updateClient(
+    dt: number,
+    hud: HUDController,
+    camera: THREE.PerspectiveCamera,
+    autoAim: boolean
+  ) {
+    this.screenShake = Math.max(0, this.screenShake - dt * 2.8);
+
+    // Send local player's controls to Host
+    if (this.player) {
+      if (autoAim) {
+        this.player.input.fire = true;
+        this.player.input.aimWorldX = undefined;
+        this.player.input.aimWorldZ = undefined;
+      }
+      this.net?.sendClientInput(this.player.input);
+    }
+
+    const snap = this.latestSnapshot;
+    if (snap) {
+      this.timeRemaining = snap.t;
+      this.elapsed = THREE.MathUtils.lerp(this.elapsed, snap.e, Math.min(1, dt * 10));
+      this.killFeed = snap.kf;
+
+      const lerpAlpha = Math.min(1, dt * 16);
+      for (let i = 0; i < Math.min(this.cars.length, snap.cars.length); i++) {
+        const car = this.cars[i];
+        const tup = snap.cars[i];
+        const [
+          tx, ty, tz, tvx, tvz, tyaw, taim,
+          hp, maxHp, nitro, xp, nextXp, lvl, wLvl,
+          cores, bankedCores, kills, score, flags, extractProg, respawnT,
+        ] = tup;
+
+        const alive = (flags & NET_FLAG_ALIVE) !== 0;
+        const wasAlive = car.alive;
+        car.alive = alive;
+        car.rig.root.visible = alive;
+
+        // Teleport immediately on respawn, otherwise smoothly interpolate
+        if (!wasAlive && alive) {
+          car.x = tx;
+          car.y = ty;
+          car.z = tz;
+          car.yaw = tyaw;
+          car.aimYaw = taim;
+        } else {
+          car.x = THREE.MathUtils.lerp(car.x, tx, lerpAlpha);
+          car.y = THREE.MathUtils.lerp(car.y, ty, lerpAlpha);
+          car.z = THREE.MathUtils.lerp(car.z, tz, lerpAlpha);
+          car.yaw += shortestAngleDiff(car.yaw, tyaw) * lerpAlpha;
+          car.aimYaw += shortestAngleDiff(car.aimYaw, taim) * lerpAlpha;
+        }
+
+        car.vx = tvx;
+        car.vz = tvz;
+        car.hp = hp;
+        car.maxHp = maxHp;
+        car.nitro = nitro;
+        car.xp = xp;
+        car.nextLevelXp = nextXp;
+        car.level = lvl;
+        if (car.weaponLevel !== wLvl) {
+          car.weaponLevel = wLvl;
+          car.rig.setWeaponLevel(wLvl);
+        }
+        car.cores = cores;
+        car.bankedCores = bankedCores;
+        car.kills = kills;
+        car.score = score;
+        car.isUsingNitro = (flags & NET_FLAG_NITRO) !== 0;
+        car.onOverdriveLane = (flags & NET_FLAG_OVERDRIVE) !== 0;
+        car.giantTimer = (flags & NET_FLAG_GIANT) !== 0 ? 1 : 0;
+        car.reflectTimer = (flags & NET_FLAG_REFLECT) !== 0 ? 1 : 0;
+        car.spawnShieldTimer = (flags & NET_FLAG_SPAWN_SHIELD) !== 0 ? 1 : 0;
+        car.rig.spikeBumper.visible = (flags & NET_FLAG_SPIKES) !== 0;
+        car.rig.setHitFlash((flags & NET_FLAG_HIT_FLASH) !== 0);
+        car.extractProgress = extractProg;
+        car.respawnTimer = respawnT;
+
+        if (car.reflectTimer > 0) car.rig.setShield('reflect', this.elapsed);
+        else if (car.spawnShieldTimer > 0) car.rig.setShield('spawn', this.elapsed);
+        else car.rig.setShield('none', this.elapsed);
+
+        const targetScale = car.giantTimer > 0 ? 1.5 : 1.0;
+        car.rig.root.scale.setScalar(THREE.MathUtils.lerp(car.rig.root.scale.x, targetScale, dt * 8));
+        car.rig.root.position.set(car.x, 0, car.z);
+        car.rig.bodyGroup.rotation.y = car.yaw;
+        car.rig.turretGroup.rotation.y = shortestAngleDiff(car.yaw, car.aimYaw);
+        car.rig.updateVisuals(dt, this.elapsed, Math.hypot(car.vx, car.vz), 0, car.isUsingNitro, car.y);
+      }
+
+      const mostWanted = snap.mw ? this.cars.find((c) => c.id === snap.mw) ?? null : null;
+      this.powerups.syncClientVisuals(
+        dt,
+        this.elapsed,
+        this.timeRemaining,
+        this.cars,
+        snap.crateActive,
+        snap.crateY,
+        snap.xp,
+        snap.cores,
+        snap.zones
+      );
+      this.props.update(dt, this.elapsed);
+      this.arena.update(dt, this.elapsed, snap.crateCountdown, mostWanted ? mostWanted.color : null);
+      this.particles.update(dt);
+      this.floatingUI.update(dt, this.elapsed, this.cars, this.player, snap.mw);
+
+      const pSpd = Math.hypot(this.player.vx, this.player.vz);
+      this.audio.updateEngine(this.player.alive, pSpd, this.player.isUsingNitro);
+
+      const sorted = [...this.cars].sort((a, b) => b.score - a.score || b.kills - a.kills);
+      const leader = sorted[0];
+      const sec = Math.max(0, Math.ceil(this.timeRemaining));
+      const timeStr = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+      const ledBanner =
+        sec <= MATCH.FINAL_OVERDRIVE_TIME
+          ? 'FINAL OVERDRIVE — CẢ 2 TRẠM MỞ & x2 ĐIỂM!'
+          : mostWanted
+          ? `TRUY NÃ: ${mostWanted.name} (${mostWanted.cores} LÕI)`
+          : snap.zones.length > 0
+          ? `TRẠM THU HỒI MỞ: ${snap.zones[0].label}`
+          : 'APEX BOUNTY CIRCUIT LIVE';
+      this.arena.ledBoard.update(timeStr, leader.name, leader.score, sec <= MATCH.FINAL_OVERDRIVE_TIME, ledBanner);
+
+      hud.update(
+        this.player,
+        this.cars,
+        this.timeRemaining,
+        this.killFeed,
+        snap.crateActive && snap.crateY <= 1.8,
+        snap.zones,
+        mostWanted,
+        camera,
+        autoAim,
+        this.audio.isMuted()
+      );
+    }
   }
 }

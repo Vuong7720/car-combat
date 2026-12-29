@@ -1,11 +1,33 @@
 import { CAR_SPECS, CarTypeId } from '../config/constants';
 import { CarEntity } from '../game/types';
+import { LobbyPlayer, NetRole } from '../net/multiplayer';
 import { isTouchDevice } from '../utils/mobile';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
+export interface StartMenuState {
+  selectedCar: CarTypeId;
+  playerName: string;
+  mpModalOpen: boolean;
+  roomCode: string;
+  joinCodePrefill: string;
+  role: NetRole;
+  myId: string;
+  lobbyPlayers: LobbyPlayer[];
+  lobbyStatus: string;
+  lobbyError: string;
+}
+
 export interface StartMenuCallbacks {
   onSelectCar: (id: CarTypeId) => void;
-  onStartMatch: () => void;
+  onChangeName: (name: string) => void;
+  onStartSolo: () => void;
+  onOpenMultiplayer: () => void;
+  onCloseMultiplayer: () => void;
+  onCreateRoom: () => void;
+  onJoinRoom: (code: string) => void;
+  onLeaveRoom: () => void;
+  onCopyInviteLink: () => Promise<boolean>;
+  onHostStartMatch: () => void;
   onToggleMute: () => boolean;
   isMuted: () => boolean;
   onToggleQuality: () => 'high' | 'smooth';
@@ -24,28 +46,123 @@ function renderPips(val: number): string {
 
 export function renderStartMenu(
   root: HTMLElement,
-  selectedCar: CarTypeId,
+  state: StartMenuState,
   cb: StartMenuCallbacks
 ) {
+  const { selectedCar, playerName, mpModalOpen, roomCode, joinCodePrefill, role, myId, lobbyPlayers, lobbyStatus, lobbyError } = state;
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
   const touch = isTouchDevice();
   const showInstallBtn = !isStandalonePWA();
   const muted = cb.isMuted();
   const quality = cb.getQuality();
+  const inRoom = roomCode.length > 0 && (role === 'host' || role === 'client');
 
   const controlsHint = touch
     ? `<b>Kéo nửa trái:</b> Lái 360° & Drift nạp Nitro<br/><b>Giữ nút phải:</b> Nitro Lao Đâm (tăng húc, khóa súng)<br/><span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Tây/Đông</b> nộp điểm!</span>`
     : `<b>WASD / Mũi tên:</b> Lái & Drift nạp Nitro<br/><b>Space:</b> Nitro Lao Đâm (tăng húc, khóa súng) • <b>1/2/3:</b> Chọn nâng cấp<br/><span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Tây/Đông</b> nộp điểm!</span>`;
 
+  const lobbyBodyHtml = inRoom
+    ? `
+      <div class="room-code-banner">
+        <div>
+          <div class="room-code-label">MÃ PHÒNG (${lobbyPlayers.length} / 8 NGƯỜI)</div>
+          <div class="room-code-value">${roomCode}</div>
+        </div>
+        <button id="btn-copy-invite" class="chibi-btn setting-pill setting-pill-accent" style="padding: 9px 14px;">
+          📋 COPY LINK MỜI
+        </button>
+      </div>
+
+      <div class="lobby-player-list">
+        ${lobbyPlayers
+          .map((p) => {
+            const pSpec = CAR_SPECS[p.carType];
+            const isMe = p.id === myId;
+            return `
+              <div class="lobby-player-row ${isMe ? 'is-me' : ''}">
+                <span class="lobby-player-name">
+                  ${p.isHost ? '👑 ' : ''}${p.name}${isMe ? ' (Bạn)' : ''}
+                </span>
+                <span class="lobby-player-car" style="color: ${pSpec.defaultColor};">${pSpec.name}</span>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+
+      <div class="lobby-note">Các vị trí còn trống sẽ tự động lấp đầy bằng Bot AI đủ 8 xe.</div>
+
+      <div class="lobby-car-picker">
+        ${carIds
+          .map((id) => {
+            const c = CAR_SPECS[id];
+            return `<button class="lobby-car-chip ${id === selectedCar ? 'selected' : ''}" data-lobby-car="${id}" style="border-color:${id === selectedCar ? c.defaultColor : ''};">${c.name.split(' ')[0]}</button>`;
+          })
+          .join('')}
+      </div>
+
+      <div class="lobby-footer-actions">
+        ${
+          role === 'host'
+            ? `<button id="btn-host-start" class="chibi-btn play-btn pause-btn">🚀 BẮT ĐẦU TRẬN ĐẤU</button>`
+            : `<div class="lobby-wait-pill">⏳ Đang chờ Chủ Phòng bắt đầu...</div>`
+        }
+        <button id="btn-leave-room" class="chibi-btn exit-btn pause-btn-sm" style="min-width: 112px;">RỜI PHÒNG</button>
+      </div>
+    `
+    : `
+      <div class="mp-name-row">
+        <label for="mp-name-input" class="mp-label">TÊN TAY ĐUA</label>
+        <input id="mp-name-input" class="mp-input" maxlength="14" value="${playerName.replace(/"/g, '&quot;')}" placeholder="Nhập tên..." />
+      </div>
+
+      <div class="mp-modes-grid">
+        <div class="mp-mode-box">
+          <div class="mp-box-title">TẠO PHÒNG MỚI</div>
+          <div class="mp-box-desc">Tạo mã phòng & gửi link mời tối đa 8 bạn bè (khác mạng vẫn vào được).</div>
+          <button id="btn-create-room" class="chibi-btn play-btn pause-btn-sm" style="width:100%;">⚡ TẠO PHÒNG</button>
+        </div>
+
+        <div class="mp-mode-box">
+          <div class="mp-box-title">VÀO PHÒNG BẠN BÈ</div>
+          <input id="mp-join-code" class="mp-input mp-code-input" maxlength="6" value="${joinCodePrefill}" placeholder="MÃ 4 KÝ TỰ" />
+          <button id="btn-join-room" class="chibi-btn mp-btn pause-btn-sm" style="width:100%; margin-top: 8px;">🚪 VÀO PHÒNG</button>
+        </div>
+      </div>
+
+      ${lobbyStatus ? `<div class="lobby-status-msg">${lobbyStatus}</div>` : ''}
+      ${lobbyError ? `<div class="lobby-error-msg">${lobbyError}</div>` : ''}
+    `;
+
   root.innerHTML = `
     <div class="menu-overlay">
       <div class="menu-header">
-        <div>
+        <div class="brand-block">
+          <div class="brand-pill">SEASON 1 • ONLINE & SOLO</div>
           <div class="game-title">APEX BOUNTY CIRCUIT</div>
           <div class="game-subtitle">Đấu Trường Săn Lõi Năng Lượng • Tiến Hóa Vũ Khí 3 Cấp</div>
         </div>
-        <button id="btn-open-start-menu" class="chibi-btn menu-drawer-trigger pointer-auto">☰ MENU</button>
+        <div class="header-right-bar pointer-auto">
+          <div class="player-name-chip">
+            <span class="name-chip-icon">🏁</span>
+            <input id="header-name-input" class="header-name-input" maxlength="14" value="${playerName.replace(/"/g, '&quot;')}" aria-label="Tên tay đua" />
+          </div>
+          <button id="btn-open-start-menu" class="chibi-btn menu-drawer-trigger">☰ MENU</button>
+        </div>
+      </div>
+
+      <div id="mp-lobby-modal" class="pause-overlay pointer-auto" style="display: ${mpModalOpen ? 'flex' : 'none'};">
+        <div class="chibi-panel pause-card mp-modal-card">
+          <div class="pause-header-row">
+            <div>
+              <div class="pause-title" style="font-size: 1.4rem;">👥 CHƠI CÙNG BẠN BÈ</div>
+              <div class="pause-sub" style="margin-bottom: 0;">PHÒNG TRỰC TUYẾN 2–8 NGƯỜI (WEBRTC)</div>
+            </div>
+            <button id="btn-close-mp-modal" class="icon-btn modal-close-btn" aria-label="Đóng">✕</button>
+          </div>
+          ${lobbyBodyHtml}
+        </div>
       </div>
 
       <div id="start-menu-modal" class="pause-overlay pointer-auto" style="display: none;">
@@ -112,15 +229,18 @@ export function renderStartMenu(
 
         <div class="play-cta-box pointer-auto">
           <div class="chibi-panel selected-weapon-info">
-            <div style="font-family: Fredoka, sans-serif; font-size: 1rem; color: #ffe066;">
+            <div style="font-family: Fredoka, sans-serif; font-size: 0.98rem; color: #ffe066;">
               Vũ khí: ${spec.weaponName}
             </div>
-            <div style="font-size: 0.8rem; color: #cbd5e1; margin-top: 4px; line-height: 1.35;">
+            <div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 3px; line-height: 1.35;">
               ${spec.role}<br/>
               <span style="color: #8be9fd;">${spec.weaponDesc}</span>
             </div>
           </div>
-          <button id="btn-play" class="chibi-btn play-btn">VÀO TRẬN</button>
+          <div class="mode-cta-row">
+            <button id="btn-play-solo" class="chibi-btn play-btn">▶ CHƠI ĐƠN</button>
+            <button id="btn-open-mp" class="chibi-btn mp-btn">👥 CHƠI CÙNG BẠN</button>
+          </div>
         </div>
       </div>
     </div>
@@ -133,7 +253,48 @@ export function renderStartMenu(
     });
   });
 
-  root.querySelector('#btn-play')?.addEventListener('click', cb.onStartMatch);
+  root.querySelectorAll<HTMLElement>('[data-lobby-car]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const id = el.dataset.lobbyCar as CarTypeId;
+      cb.onSelectCar(id);
+    });
+  });
+
+  const headerNameInput = root.querySelector('#header-name-input') as HTMLInputElement | null;
+  const mpNameInput = root.querySelector('#mp-name-input') as HTMLInputElement | null;
+  headerNameInput?.addEventListener('input', () => {
+    cb.onChangeName(headerNameInput.value);
+    if (mpNameInput) mpNameInput.value = headerNameInput.value;
+  });
+  mpNameInput?.addEventListener('input', () => {
+    cb.onChangeName(mpNameInput.value);
+    if (headerNameInput) headerNameInput.value = mpNameInput.value;
+  });
+
+  root.querySelector('#btn-play-solo')?.addEventListener('click', cb.onStartSolo);
+  root.querySelector('#btn-open-mp')?.addEventListener('click', cb.onOpenMultiplayer);
+  root.querySelector('#btn-close-mp-modal')?.addEventListener('click', cb.onCloseMultiplayer);
+  root.querySelector('#btn-create-room')?.addEventListener('click', cb.onCreateRoom);
+
+  const joinCodeInput = root.querySelector('#mp-join-code') as HTMLInputElement | null;
+  root.querySelector('#btn-join-room')?.addEventListener('click', () => {
+    cb.onJoinRoom(joinCodeInput?.value ?? '');
+  });
+  joinCodeInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') cb.onJoinRoom(joinCodeInput.value);
+  });
+
+  const btnCopyInvite = root.querySelector('#btn-copy-invite') as HTMLButtonElement | null;
+  btnCopyInvite?.addEventListener('click', async () => {
+    const ok = await cb.onCopyInviteLink();
+    btnCopyInvite.textContent = ok ? '✓ ĐÃ COPY LINK!' : `MÃ: ${roomCode}`;
+    window.setTimeout(() => {
+      if (btnCopyInvite) btnCopyInvite.textContent = '📋 COPY LINK MỜI';
+    }, 2000);
+  });
+
+  root.querySelector('#btn-host-start')?.addEventListener('click', cb.onHostStartMatch);
+  root.querySelector('#btn-leave-room')?.addEventListener('click', cb.onLeaveRoom);
 
   const startMenuModal = root.querySelector('#start-menu-modal') as HTMLElement | null;
   root.querySelector('#btn-open-start-menu')?.addEventListener('click', () => {

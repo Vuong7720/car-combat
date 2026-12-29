@@ -14,6 +14,7 @@ export interface CarEntity {
   id: string;
   name: string;
   isPlayer: boolean;
+  isHuman: boolean;
   spec: CarSpec;
   color: string;
   accentColor: string;

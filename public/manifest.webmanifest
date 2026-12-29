@@ -4,7 +4,7 @@
   "description": "Đấu trường xe chiến đấu 3D săn Lõi Năng Lượng & Tiến hóa vũ khí 3 cấp",
   "start_url": "/",
   "scope": "/",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "landscape",
   "background_color": "#090e1a",
   "theme_color": "#0f172a",

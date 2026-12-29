@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apex-bounty-v1';
+const CACHE_NAME = 'apex-bounty-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

@@ -15,7 +15,8 @@ export function renderStartMenu(
   root: HTMLElement,
   selectedCar: CarTypeId,
   onSelectCar: (id: CarTypeId) => void,
-  onStartMatch: () => void
+  onStartMatch: () => void,
+  onExitGame: () => void
 ) {
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
@@ -35,11 +36,14 @@ export function renderStartMenu(
           <div class="game-subtitle">Đấu Trường Săn Lõi Năng Lượng • Đường Nhựa Overdrive & Trạm Thu Hồi</div>
         </div>
         <div class="menu-header-right pointer-auto">
-          ${
-            showInstallBtn
-              ? `<button id="btn-install-app" class="chibi-btn install-app-btn">📲 TẢI APP VỀ MÁY</button>`
-              : ''
-          }
+          <div class="menu-top-actions">
+            ${
+              showInstallBtn
+                ? `<button id="btn-install-app" class="chibi-btn install-app-btn">📲 TẢI APP</button>`
+                : ''
+            }
+            <button id="btn-menu-exit" class="chibi-btn exit-btn menu-exit-btn">✕ THOÁT</button>
+          </div>
           <div class="chibi-panel menu-controls-hint" style="padding: 10px 16px; font-size: 0.8rem; color: #cbd5e1; max-width: 520px; line-height: 1.45;">
             ${controlsHint}
           </div>
@@ -97,6 +101,7 @@ export function renderStartMenu(
   });
 
   root.querySelector('#btn-play')?.addEventListener('click', onStartMatch);
+  root.querySelector('#btn-menu-exit')?.addEventListener('click', onExitGame);
 
   const installModal = root.querySelector('#install-guide-modal') as HTMLElement | null;
   const installBody = root.querySelector('#install-guide-body') as HTMLElement | null;
@@ -191,4 +196,20 @@ export function renderEndScreen(
 
   root.querySelector('#btn-replay')?.addEventListener('click', onPlayAgain);
   root.querySelector('#btn-end-menu')?.addEventListener('click', onBackToMenu);
+}
+
+export function renderExitedScreen(root: HTMLElement, onReopen: () => void) {
+  root.innerHTML = `
+    <div class="end-overlay pointer-auto">
+      <div class="chibi-panel pause-card" style="max-width: 380px;">
+        <div class="pause-title" style="font-size: 1.55rem;">ĐÃ THOÁT GAME</div>
+        <div style="font-size: 0.88rem; color: #cbd5e1; margin: 12px 0 18px; line-height: 1.5;">
+          Đã thoát chế độ toàn màn hình.<br/>
+          Bạn có thể vuốt về màn hình chính điện thoại hoặc đóng tab trình duyệt.
+        </div>
+        <button id="btn-reopen-game" class="chibi-btn play-btn pause-btn">MỞ LẠI GAME</button>
+      </div>
+    </div>
+  `;
+  root.querySelector('#btn-reopen-game')?.addEventListener('click', onReopen);
 }

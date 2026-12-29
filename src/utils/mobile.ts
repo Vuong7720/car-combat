@@ -50,6 +50,22 @@ export function toggleFullscreen(): void {
   }
 }
 
+export function exitFullscreenAndUnlock(): void {
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  }
+  const orientation = screen.orientation as ScreenOrientation & {
+    unlock?: () => void;
+  };
+  if (orientation && typeof orientation.unlock === 'function') {
+    try {
+      orientation.unlock();
+    } catch {
+      // Ignore unsupported browsers
+    }
+  }
+}
+
 export function vibrate(pattern: number | number[]): void {
   if (!isTouchDevice()) return;
   try {

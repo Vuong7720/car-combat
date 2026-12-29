@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isTouchDevice } from '../utils/mobile';
 
 interface Particle {
   mesh: THREE.Object3D;
@@ -78,8 +79,10 @@ export class ParticleSystem {
     scene.add(this.group);
   }
 
+  private maxParticles = isTouchDevice() ? 115 : 280;
+
   private pushParticle(p: Particle) {
-    if (this.particles.length > 280) {
+    if (this.particles.length > this.maxParticles) {
       const oldest = this.particles.shift()!;
       this.group.remove(oldest.mesh);
       for (const m of oldest.mats) m.dispose();

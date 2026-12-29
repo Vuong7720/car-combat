@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { isTouchDevice } from '../utils/mobile';
 
 export type GraphicsQuality = 'high' | 'smooth';
 
@@ -13,6 +14,7 @@ export interface SceneGraphics {
   camera: THREE.PerspectiveCamera;
   composer: EffectComposer;
   sunLight: THREE.DirectionalLight;
+  renderFrame: () => void;
   updateShadowTarget: (x: number, z: number) => void;
   setQuality: (quality: GraphicsQuality) => void;
   getQuality: () => GraphicsQuality;
@@ -20,7 +22,10 @@ export interface SceneGraphics {
 }
 
 export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
+  const isMobile = isTouchDevice();
   let quality: GraphicsQuality = 'high';
+  // On mobile, bypass heavy HalfFloat EffectComposer/Bloom and render directly with native hardware MSAA!
+  let useComposer = !isMobile;
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -28,13 +33,14 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     powerPreference: 'high-performance',
   });
 
-  // Always start sharp (pixelRatio up to 2 on both PC & mobile) so mobile screens aren't blurry
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Mobile: native hardware MSAA at crisp 1.75x DPR (sharp AND 60 FPS without HalfFloat Bloom overhead)
+  const initialMaxPR = isMobile ? 1.75 : 2;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, initialMaxPR));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.98;
+  renderer.toneMappingExposure = isMobile ? 1.04 : 0.98;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#091122');
@@ -64,7 +70,8 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   const sunLight = new THREE.DirectionalLight('#ffebd2', 2.25);
   sunLight.position.set(55, 62, 42);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  const shadowSize = isMobile ? 1024 : 2048;
+  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 220;
   const d = 64;
@@ -117,20 +124,31 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   const applyResolution = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const maxPR = quality === 'high' ? 2 : 1.25;
-    const bloomScale = quality === 'high' ? 1.0 : 0.5;
+    const maxPR =
+      quality === 'high' ? (isMobile ? 1.75 : 2) : isMobile ? 1.15 : 1.25;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPR));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
-    composer.setSize(w, h);
-    bloomPass.resolution.set(w * bloomScale, h * bloomScale);
+    if (useComposer) {
+      composer.setSize(w, h);
+      const bloomScale = quality === 'high' ? 1.0 : 0.5;
+      bloomPass.resolution.set(w * bloomScale, h * bloomScale);
+    }
   };
 
   const setQuality = (next: GraphicsQuality) => {
     quality = next;
-    bloomPass.enabled = true;
+    useComposer = !isMobile && quality === 'high';
     applyResolution();
+  };
+
+  const renderFrame = () => {
+    if (useComposer) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
   };
 
   const resize = () => {
@@ -145,6 +163,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     camera,
     composer,
     sunLight,
+    renderFrame,
     updateShadowTarget,
     setQuality,
     getQuality: () => quality,

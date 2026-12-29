@@ -30,6 +30,7 @@ export function createHUD(
   onTogglePause: () => void,
   onRestart: () => void,
   onBackToMenu: () => void,
+  onExitGame: () => void,
   onToggleQuality: () => 'high' | 'smooth',
   initialQuality: 'high' | 'smooth',
   isTouch = false
@@ -73,10 +74,11 @@ export function createHUD(
         <div class="pause-actions">
           <button id="btn-pause-resume" class="chibi-btn play-btn pause-btn">TIẾP TỤC</button>
           <button id="btn-pause-quality" class="chibi-btn secondary-btn pause-btn">
-            ĐỒ HỌA: ${initialQuality === 'high' ? 'SẮC NÉT (CAO)' : 'TIẾT KIỆM PIN'}
+            ĐỒ HỌA: ${initialQuality === 'high' ? 'SẮC NÉT (CAO)' : 'SIÊU MƯỢT'}
           </button>
           <button id="btn-pause-restart" class="chibi-btn secondary-btn pause-btn">CHƠI LẠI</button>
           <button id="btn-pause-menu" class="chibi-btn secondary-btn pause-btn">CHỌN XE KHÁC</button>
+          <button id="btn-pause-exit" class="chibi-btn exit-btn pause-btn">THOÁT GAME</button>
         </div>
       </div>
     </div>
@@ -152,6 +154,7 @@ export function createHUD(
   const btnPauseQuality = root.querySelector('#btn-pause-quality') as HTMLButtonElement;
   const btnPauseRestart = root.querySelector('#btn-pause-restart') as HTMLButtonElement;
   const btnPauseMenu = root.querySelector('#btn-pause-menu') as HTMLButtonElement;
+  const btnPauseExit = root.querySelector('#btn-pause-exit') as HTMLButtonElement;
 
   btnMute.addEventListener('click', onToggleMute);
   btnAutoAim?.addEventListener('click', onToggleAutoAim);
@@ -160,10 +163,11 @@ export function createHUD(
   btnPauseResume.addEventListener('click', onTogglePause);
   btnPauseQuality.addEventListener('click', () => {
     const next = onToggleQuality();
-    btnPauseQuality.textContent = `ĐỒ HỌA: ${next === 'high' ? 'SẮC NÉT (CAO)' : 'TIẾT KIỆM PIN'}`;
+    btnPauseQuality.textContent = `ĐỒ HỌA: ${next === 'high' ? 'SẮC NÉT (CAO)' : 'SIÊU MƯỢT'}`;
   });
   btnPauseRestart.addEventListener('click', onRestart);
   btnPauseMenu.addEventListener('click', onBackToMenu);
+  btnPauseExit.addEventListener('click', onExitGame);
 
   const setPaused = (paused: boolean) => {
     pauseOverlay.style.display = paused ? 'flex' : 'none';
@@ -232,6 +236,9 @@ export function createHUD(
   };
 
   const projVec = new THREE.Vector3();
+  let lastIndicatorsHtml = '';
+  let lastKillFeedHtml = '';
+  let hudFrameCount = 0;
 
   const renderOffscreenArrows = (
     camera: THREE.PerspectiveCamera,
@@ -271,18 +278,22 @@ export function createHUD(
         Math.abs(cos) > 0.001 ? maxX / Math.abs(cos) : Infinity,
         Math.abs(sin) > 0.001 ? maxY / Math.abs(sin) : Infinity
       );
-      const ix = cx + cos * scale;
-      const iy = cy + sin * scale;
-      const deg = (angle * 180) / Math.PI;
+      // Quantize to 4px / 5deg steps so DOM only updates on meaningful movement
+      const ix = Math.round((cx + cos * scale) / 4) * 4;
+      const iy = Math.round((cy + sin * scale) / 4) * 4;
+      const deg = Math.round(((angle * 180) / Math.PI) / 5) * 5;
 
       html += `
-        <div class="offscreen-tag" style="left:${ix.toFixed(0)}px;top:${iy.toFixed(0)}px;border-color:${t.color};color:${t.color};">
-          <span class="offscreen-arrow" style="transform:rotate(${deg.toFixed(0)}deg);">➤</span>
+        <div class="offscreen-tag" style="left:${ix}px;top:${iy}px;border-color:${t.color};color:${t.color};">
+          <span class="offscreen-arrow" style="transform:rotate(${deg}deg);">➤</span>
           <span>${t.label}</span>
         </div>
       `;
     }
-    indicatorsEl.innerHTML = html;
+    if (html !== lastIndicatorsHtml) {
+      lastIndicatorsHtml = html;
+      indicatorsEl.innerHTML = html;
+    }
   };
 
   const update = (
@@ -404,13 +415,19 @@ export function createHUD(
       respawnEl.style.display = 'none';
     }
 
-    // Kill feed
-    feedEl.innerHTML = killFeed
+    // Kill feed (only mutate DOM when feed actually changes!)
+    const killFeedHtml = killFeed
       .slice(0, 4)
       .map((item) => `<div class="kill-item" style="border-left: 3px solid ${item.color}">${item.text}</div>`)
       .join('');
+    if (killFeedHtml !== lastKillFeedHtml) {
+      lastKillFeedHtml = killFeedHtml;
+      feedEl.innerHTML = killFeedHtml;
+    }
 
-    // Minimap (rounded stadium shape matching arena)
+    // Minimap (throttle to ~20 FPS on mobile to save CPU/canvas overhead)
+    hudFrameCount++;
+    if (isTouch && hudFrameCount % 3 !== 0) return;
     const mw = minimap.width;
     const mh = minimap.height;
     mctx.clearRect(0, 0, mw, mh);

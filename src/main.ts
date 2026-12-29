@@ -13,9 +13,10 @@ import { PowerupSystem } from './game/powerups';
 import { WeaponSystem } from './game/weapons';
 import { SynthAudio } from './audio/synthAudio';
 import { createHUD, HUDController } from './ui/hud';
-import { renderEndScreen, renderStartMenu } from './ui/menus';
+import { renderEndScreen, renderExitedScreen, renderStartMenu } from './ui/menus';
 import { createTouchControls, TouchControlsController } from './ui/touchControls';
 import {
+  exitFullscreenAndUnlock,
   isPortrait,
   isTouchDevice,
   requestFullscreenAndLandscape,
@@ -49,7 +50,7 @@ const match = new MatchManager(
   floatingUI
 );
 
-type GameMode = 'menu' | 'playing' | 'ended';
+type GameMode = 'menu' | 'playing' | 'ended' | 'exited';
 let mode: GameMode = 'menu';
 let selectedCar: CarTypeId = 'buggy';
 let autoAim = true;
@@ -94,6 +95,29 @@ function setPausedState(nextPaused: boolean) {
   }
 }
 
+function exitGame() {
+  mode = 'exited';
+  paused = false;
+  keys.clear();
+  mouseDown = false;
+  audio.updateEngine(false, 0, false);
+  if (touchControls) {
+    touchControls.destroy();
+    touchControls = null;
+  }
+  hud = null;
+  match.cleanup();
+  exitFullscreenAndUnlock();
+  try {
+    window.close();
+  } catch {
+    // Browser may restrict window.close()
+  }
+  renderExitedScreen(uiRoot, () => {
+    showMenu();
+  });
+}
+
 function showMenu() {
   mode = 'menu';
   paused = false;
@@ -113,7 +137,8 @@ function showMenu() {
       setPreviewCar(id);
       showMenu();
     },
-    startGame
+    startGame,
+    exitGame
   );
 }
 
@@ -144,6 +169,7 @@ function startGame() {
     () => setPausedState(!paused),
     () => startGame(),
     () => showMenu(),
+    () => exitGame(),
     () => {
       const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
       gfx.setQuality(next);
@@ -249,7 +275,7 @@ function animate(now: number) {
   } else if (mode === 'playing' && hud) {
     // Pause match simulation while paused or while phone is in portrait orientation
     if (paused || (isTouchDevice() && isPortrait())) {
-      gfx.composer.render();
+      gfx.renderFrame();
       return;
     }
 
@@ -325,7 +351,7 @@ function animate(now: number) {
     arena.update(dt, menuElapsed, 0);
   }
 
-  gfx.composer.render();
+  gfx.renderFrame();
 }
 
 requestAnimationFrame(animate);

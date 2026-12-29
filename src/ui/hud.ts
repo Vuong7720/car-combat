@@ -19,12 +19,18 @@ export interface HUDController {
   showAnnouncement: (text: string, duration?: number) => void;
   showUpgradeChoices: (options: UpgradeOption[], onPick: (opt: UpgradeOption) => void) => void;
   hideUpgradeChoices: () => void;
+  setPaused: (paused: boolean) => void;
 }
 
 export function createHUD(
   root: HTMLElement,
   onToggleMute: () => void,
-  onToggleAutoAim: () => void
+  onToggleAutoAim: () => void,
+  onToggleFullscreen: () => void,
+  onTogglePause: () => void,
+  onRestart: () => void,
+  onBackToMenu: () => void,
+  isTouch = false
 ): HUDController {
   root.innerHTML = `
     <div id="hud-indicators" class="offscreen-indicators"></div>
@@ -50,10 +56,24 @@ export function createHUD(
 
     <div class="hud-top-right">
       <div class="hud-controls-row pointer-auto">
-        <button id="btn-autoaim" class="icon-btn active">Auto-Aim: BẬT</button>
+        ${isTouch ? '' : '<button id="btn-autoaim" class="icon-btn active">Auto-Aim: BẬT</button>'}
+        ${isTouch ? '<button id="btn-fullscreen" class="icon-btn">Toàn Màn</button>' : ''}
         <button id="btn-mute" class="icon-btn">Âm thanh: BẬT</button>
+        <button id="btn-pause" class="icon-btn pause-trigger-btn" aria-label="Tạm dừng">⏸</button>
       </div>
       <div id="hud-killfeed" class="kill-feed"></div>
+    </div>
+
+    <div id="hud-pause-overlay" class="pause-overlay pointer-auto" style="display: none;">
+      <div class="chibi-panel pause-card">
+        <div class="pause-title">TẠM DỪNG</div>
+        <div class="pause-sub">APEX BOUNTY CIRCUIT</div>
+        <div class="pause-actions">
+          <button id="btn-pause-resume" class="chibi-btn play-btn pause-btn">TIẾP TỤC</button>
+          <button id="btn-pause-restart" class="chibi-btn secondary-btn pause-btn">CHƠI LẠI</button>
+          <button id="btn-pause-menu" class="chibi-btn secondary-btn pause-btn">CHỌN XE KHÁC</button>
+        </div>
+      </div>
     </div>
 
     <div id="hud-banner" class="center-banner" style="display: none;"></div>
@@ -83,7 +103,7 @@ export function createHUD(
         <div class="bar-header"><span>MÁU (HP)</span><span id="hud-hp-text">100 / 100</span></div>
         <div class="bar-track"><div id="hud-hp-fill" class="bar-fill hp-fill" style="width: 100%"></div></div>
       </div>
-      <div class="bar-wrap">
+      <div class="bar-wrap bar-wrap-nitro">
         <div class="bar-header"><span>NITRO (Space: Lao Đâm)</span><span id="hud-nitro-text">100%</span></div>
         <div class="bar-track"><div id="hud-nitro-fill" class="bar-fill nitro-fill" style="width: 100%"></div></div>
       </div>
@@ -119,9 +139,26 @@ export function createHUD(
   const xpFill = root.querySelector('#hud-xp-fill') as HTMLElement;
 
   const btnMute = root.querySelector('#btn-mute') as HTMLButtonElement;
-  const btnAutoAim = root.querySelector('#btn-autoaim') as HTMLButtonElement;
+  const btnAutoAim = root.querySelector('#btn-autoaim') as HTMLButtonElement | null;
+  const btnFullscreen = root.querySelector('#btn-fullscreen') as HTMLButtonElement | null;
+  const btnPause = root.querySelector('#btn-pause') as HTMLButtonElement;
+  const pauseOverlay = root.querySelector('#hud-pause-overlay') as HTMLElement;
+  const btnPauseResume = root.querySelector('#btn-pause-resume') as HTMLButtonElement;
+  const btnPauseRestart = root.querySelector('#btn-pause-restart') as HTMLButtonElement;
+  const btnPauseMenu = root.querySelector('#btn-pause-menu') as HTMLButtonElement;
+
   btnMute.addEventListener('click', onToggleMute);
-  btnAutoAim.addEventListener('click', onToggleAutoAim);
+  btnAutoAim?.addEventListener('click', onToggleAutoAim);
+  btnFullscreen?.addEventListener('click', onToggleFullscreen);
+  btnPause.addEventListener('click', onTogglePause);
+  btnPauseResume.addEventListener('click', onTogglePause);
+  btnPauseRestart.addEventListener('click', onRestart);
+  btnPauseMenu.addEventListener('click', onBackToMenu);
+
+  const setPaused = (paused: boolean) => {
+    pauseOverlay.style.display = paused ? 'flex' : 'none';
+    btnPause.textContent = paused ? '▶' : '⏸';
+  };
 
   const minimap = root.querySelector('#hud-minimap') as HTMLCanvasElement;
   const mctx = minimap.getContext('2d')!;
@@ -192,8 +229,8 @@ export function createHUD(
   ) => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const padX = 76;
-    const padY = 86;
+    const padX = isTouch ? 56 : 76;
+    const padY = isTouch ? 54 : 86;
     let html = '';
 
     for (const t of targets) {
@@ -313,9 +350,11 @@ export function createHUD(
     timerEl.classList.toggle('urgent', sec <= 30);
 
     // Buttons
-    btnAutoAim.textContent = autoAim ? 'Auto-Aim: BẬT' : 'Ngắm Chuột';
-    btnAutoAim.classList.toggle('active', autoAim);
-    btnMute.textContent = muted ? 'Âm thanh: TẮT' : 'Âm thanh: BẬT';
+    if (btnAutoAim) {
+      btnAutoAim.textContent = autoAim ? 'Auto-Aim: BẬT' : 'Ngắm Chuột';
+      btnAutoAim.classList.toggle('active', autoAim);
+    }
+    btnMute.textContent = muted ? (isTouch ? '🔇' : 'Âm thanh: TẮT') : isTouch ? '🔊' : 'Âm thanh: BẬT';
 
     // Bars (hide fill completely when <= 0 so no residual pill sliver remains)
     const hpPct = player.hp <= 0 ? 0 : Math.max(0, (player.hp / player.maxHp) * 100);
@@ -433,5 +472,6 @@ export function createHUD(
     showAnnouncement,
     showUpgradeChoices,
     hideUpgradeChoices,
+    setPaused,
   };
 }

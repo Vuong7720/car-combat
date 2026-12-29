@@ -1,5 +1,6 @@
 import { CAR_SPECS, CarTypeId } from '../config/constants';
 import { CarEntity } from '../game/types';
+import { isTouchDevice } from '../utils/mobile';
 
 function renderPips(val: number): string {
   let html = '';
@@ -17,6 +18,12 @@ export function renderStartMenu(
 ) {
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
+  const touch = isTouchDevice();
+  const controlsHint = touch
+    ? `<b>Kéo nửa trái</b>: Lái 360° & Drift nạp Nitro &nbsp;•&nbsp; <b>Giữ nút phải</b>: Nitro Lao Đâm<br/>
+       <span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Thu Hồi Tây/Đông</b> nộp điểm!</span>`
+    : `<b>WASD</b>: Lái & Drift nạp Nitro &nbsp;•&nbsp; <b>Space</b>: Nitro Lao Đâm (tăng húc, khóa súng)<br/>
+       <span style="color:#00f5d4;">Hạ địch/Ăn thùng nhận <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Thu Hồi Tây/Đông</b> nộp chốt điểm!</span>`;
 
   root.innerHTML = `
     <div class="menu-overlay">
@@ -25,9 +32,8 @@ export function renderStartMenu(
           <div class="game-title">APEX BOUNTY CIRCUIT</div>
           <div class="game-subtitle">Đấu Trường Săn Lõi Năng Lượng • Đường Nhựa Overdrive & Trạm Thu Hồi</div>
         </div>
-        <div class="chibi-panel" style="padding: 10px 16px; font-size: 0.8rem; color: #cbd5e1; max-width: 520px; line-height: 1.45;">
-          <b>WASD</b>: Lái & Drift nạp Nitro &nbsp;•&nbsp; <b>Space</b>: Nitro Lao Đâm (tăng húc, khóa súng)<br/>
-          <span style="color:#00f5d4;">Hạ địch/Ăn thùng nhận <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Thu Hồi Tây/Đông</b> nộp chốt điểm!</span>
+        <div class="chibi-panel menu-controls-hint" style="padding: 10px 16px; font-size: 0.8rem; color: #cbd5e1; max-width: 520px; line-height: 1.45;">
+          ${controlsHint}
         </div>
       </div>
 
@@ -79,7 +85,8 @@ export function renderStartMenu(
 export function renderEndScreen(
   root: HTMLElement,
   cars: CarEntity[],
-  onPlayAgain: () => void
+  onPlayAgain: () => void,
+  onBackToMenu: () => void
 ) {
   const sorted = [...cars].sort((a, b) => b.score - a.score || b.kills - a.kills);
   const winner = sorted[0];
@@ -123,9 +130,12 @@ export function renderEndScreen(
           </tbody>
         </table>
 
-        <div style="text-align: center;">
-          <button id="btn-replay" class="chibi-btn play-btn" style="padding: 13px 38px; font-size: 1.25rem;">
+        <div class="end-actions">
+          <button id="btn-replay" class="chibi-btn play-btn" style="padding: 13px 32px; font-size: 1.15rem;">
             CHƠI LẠI
+          </button>
+          <button id="btn-end-menu" class="chibi-btn secondary-btn" style="padding: 13px 26px; font-size: 1.05rem;">
+            CHỌN XE KHÁC
           </button>
         </div>
       </div>
@@ -133,4 +143,5 @@ export function renderEndScreen(
   `;
 
   root.querySelector('#btn-replay')?.addEventListener('click', onPlayAgain);
+  root.querySelector('#btn-end-menu')?.addEventListener('click', onBackToMenu);
 }

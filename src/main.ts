@@ -14,6 +14,14 @@ import { WeaponSystem } from './game/weapons';
 import { SynthAudio } from './audio/synthAudio';
 import { createHUD, HUDController } from './ui/hud';
 import { renderEndScreen, renderStartMenu } from './ui/menus';
+import { createTouchControls, TouchControlsController } from './ui/touchControls';
+import {
+  isPortrait,
+  isTouchDevice,
+  requestFullscreenAndLandscape,
+  syncMobileBodyClasses,
+  toggleFullscreen,
+} from './utils/mobile';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -44,7 +52,21 @@ type GameMode = 'menu' | 'playing' | 'ended';
 let mode: GameMode = 'menu';
 let selectedCar: CarTypeId = 'buggy';
 let autoAim = true;
+let paused = false;
 let hud: HUDController | null = null;
+let touchControls: TouchControlsController | null = null;
+
+// Sync mobile/portrait classes & wire rotate overlay button
+syncMobileBodyClasses();
+window.addEventListener('resize', () => {
+  syncMobileBodyClasses();
+});
+window.addEventListener('orientationchange', () => {
+  setTimeout(syncMobileBodyClasses, 120);
+});
+document.getElementById('btn-force-landscape')?.addEventListener('click', () => {
+  requestFullscreenAndLandscape();
+});
 
 // 3D Preview Car on Center Podium in Menu
 let previewRig: ChibiCarRig | null = null;
@@ -59,8 +81,26 @@ function setPreviewCar(type: CarTypeId) {
   gfx.scene.add(previewRig.root);
 }
 
+function setPausedState(nextPaused: boolean) {
+  if (mode !== 'playing' || !hud) return;
+  paused = nextPaused;
+  hud.setPaused(paused);
+  if (paused) {
+    keys.clear();
+    mouseDown = false;
+    audio.updateEngine(false, 0, false);
+  }
+}
+
 function showMenu() {
   mode = 'menu';
+  paused = false;
+  audio.updateEngine(false, 0, false);
+  if (touchControls) {
+    touchControls.destroy();
+    touchControls = null;
+  }
+  hud = null;
   match.cleanup();
   setPreviewCar(selectedCar);
   renderStartMenu(
@@ -77,9 +117,19 @@ function showMenu() {
 
 function startGame() {
   audio.unlock();
+  paused = false;
+  const touch = isTouchDevice();
+  if (touch) {
+    autoAim = true;
+    requestFullscreenAndLandscape();
+  }
   if (previewRig) {
     gfx.scene.remove(previewRig.root);
     previewRig = null;
+  }
+  if (touchControls) {
+    touchControls.destroy();
+    touchControls = null;
   }
   mode = 'playing';
   hud = createHUD(
@@ -87,16 +137,36 @@ function startGame() {
     () => audio.toggleMute(),
     () => {
       autoAim = !autoAim;
-    }
+    },
+    toggleFullscreen,
+    () => setPausedState(!paused),
+    () => startGame(),
+    () => showMenu(),
+    touch
   );
+  if (touch) {
+    touchControls = createTouchControls(uiRoot);
+  }
   match.startMatch(selectedCar);
 }
 
 function endGame() {
   mode = 'ended';
-  renderEndScreen(uiRoot, match.cars, () => {
-    startGame();
-  });
+  paused = false;
+  if (touchControls) {
+    touchControls.destroy();
+    touchControls = null;
+  }
+  renderEndScreen(
+    uiRoot,
+    match.cars,
+    () => {
+      startGame();
+    },
+    () => {
+      showMenu();
+    }
+  );
 }
 
 // Input Handling
@@ -109,6 +179,11 @@ const aimPoint = new THREE.Vector3();
 
 window.addEventListener('keydown', (e) => {
   const code = e.code;
+  if (code === 'Escape' && mode === 'playing') {
+    setPausedState(!paused);
+    return;
+  }
+  if (paused) return;
   keys.add(code);
   if (mode === 'playing' && hud) {
     if (code === 'Digit1' || code === 'KeyQ') match.pickPlayerUpgradeByIndex(0, hud);
@@ -164,7 +239,13 @@ function animate(now: number) {
     gfx.camera.lookAt(camLook);
     gfx.updateShadowTarget(0, 0);
   } else if (mode === 'playing' && hud) {
-    // Player Controls
+    // Pause match simulation while paused or while phone is in portrait orientation
+    if (paused || (isTouchDevice() && isPortrait())) {
+      gfx.composer.render();
+      return;
+    }
+
+    // Player Controls (Keyboard + Multi-Touch Joystick/Nitro)
     let mx = 0;
     let mz = 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) mz -= 1;
@@ -172,9 +253,19 @@ function animate(now: number) {
     if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
 
+    let wantsNitro = keys.has('Space');
+    if (touchControls) {
+      const ti = touchControls.getInput();
+      if (ti.joystickActive) {
+        mx = ti.moveX;
+        mz = ti.moveZ;
+      }
+      if (ti.nitro) wantsNitro = true;
+    }
+
     match.player.input.moveX = mx;
     match.player.input.moveZ = mz;
-    match.player.input.nitro = keys.has('Space');
+    match.player.input.nitro = wantsNitro;
 
     if (!autoAim) {
       match.player.input.fire = mouseDown;
@@ -186,6 +277,14 @@ function animate(now: number) {
     }
 
     match.update(dt, hud, gfx.camera, autoAim, endGame);
+
+    if (touchControls) {
+      touchControls.updateNitroVisual(
+        match.player.nitro,
+        match.player.isUsingNitro,
+        match.player.onOverdriveLane
+      );
+    }
 
     // Smooth ~39-degree angled follow camera + screen shake (FOV 48)
     const targetX = match.player.x;

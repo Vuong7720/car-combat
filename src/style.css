@@ -15,12 +15,16 @@ body,
   background: #141c2f;
   font-family: 'Nunito', system-ui, -apple-system, sans-serif;
   color: #ffffff;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
 }
 
 #game-canvas {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 #ui-root {
@@ -513,6 +517,72 @@ body,
   padding: 28px;
 }
 
+.end-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.secondary-btn {
+  color: #e2e8f0;
+  background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+  border: 1.5px solid rgba(148, 163, 184, 0.55);
+}
+
+/* Pause Menu Overlay */
+.pause-trigger-btn {
+  min-width: 36px;
+  font-weight: 900;
+}
+
+.pause-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(9, 14, 26, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.pause-card {
+  width: min(330px, 86vw);
+  padding: 24px 22px;
+  text-align: center;
+}
+
+.pause-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.9rem;
+  font-weight: 700;
+  color: #ffe066;
+  letter-spacing: 1px;
+}
+
+.pause-sub {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #38bdf8;
+  letter-spacing: 1.4px;
+  margin-top: 2px;
+  margin-bottom: 18px;
+}
+
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pause-btn {
+  width: 100%;
+  padding: 12px 18px;
+  font-size: 1.05rem;
+}
+
 .leaderboard-table {
   width: 100%;
   border-collapse: collapse;
@@ -589,4 +659,377 @@ body,
   .selected-weapon-info {
     display: none;
   }
+}
+
+/* =========================================================
+   MOBILE LANDSCAPE LOCK, MULTI-TOUCH CONTROLS & HUD LAYOUT
+   ========================================================= */
+
+#rotate-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: radial-gradient(circle at 50% 45%, #16223d 0%, #090e1a 100%);
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: auto;
+}
+
+body.is-touch.is-portrait #rotate-overlay {
+  display: flex;
+}
+
+.rotate-card {
+  max-width: 340px;
+  text-align: center;
+  padding: 28px 22px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 2px solid #38bdf8;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+}
+
+.rotate-icon {
+  font-size: 3.4rem;
+  margin-bottom: 12px;
+  display: inline-block;
+  animation: rotatePhone 1.8s ease-in-out infinite;
+}
+
+.rotate-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #ffe066;
+  margin-bottom: 8px;
+}
+
+.rotate-desc {
+  font-size: 0.88rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+  margin-bottom: 18px;
+}
+
+.rotate-btn {
+  padding: 12px 20px;
+  font-size: 0.92rem;
+  color: #0f172a;
+  background: linear-gradient(180deg, #38bdf8 0%, #00f5d4 100%);
+}
+
+@keyframes rotatePhone {
+  0%, 15% { transform: rotate(0deg); }
+  50%, 80% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* Touch Controls Layer (Floating Joystick + Circular Nitro Ring) */
+.touch-controls-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.touch-zone-left {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 48vw;
+  height: 72vh;
+  touch-action: none;
+}
+
+.joy-base {
+  position: absolute;
+  width: 122px;
+  height: 122px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(15, 23, 42, 0.45);
+  border: 2.5px solid rgba(56, 189, 248, 0.85);
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.3), inset 0 0 18px rgba(56, 189, 248, 0.15);
+  transition: opacity 0.16s ease;
+  pointer-events: none;
+}
+
+.joy-base.idle {
+  left: max(84px, calc(env(safe-area-inset-left, 0px) + 84px));
+  top: calc(100% - max(84px, calc(env(safe-area-inset-bottom, 0px) + 84px)));
+  opacity: 0.42;
+}
+
+.joy-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 35% 35%, #e0f2fe 0%, #38bdf8 55%, #0284c7 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+
+.touch-nitro-btn {
+  position: fixed;
+  right: max(24px, calc(env(safe-area-inset-right, 0px) + 24px));
+  bottom: max(22px, calc(env(safe-area-inset-bottom, 0px) + 22px));
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.72);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+  touch-action: none;
+  transition: transform 0.08s ease;
+}
+
+.touch-nitro-btn.pressed {
+  transform: scale(0.92);
+}
+
+.touch-nitro-btn.active {
+  background: rgba(255, 115, 0, 0.45);
+  box-shadow: 0 0 26px rgba(255, 159, 28, 0.65);
+}
+
+.touch-nitro-btn.overdrive .nitro-ring-fg {
+  stroke: #ffe066;
+}
+
+.touch-nitro-btn.depleted {
+  opacity: 0.55;
+}
+
+.nitro-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.nitro-ring-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 7;
+}
+
+.nitro-ring-fg {
+  fill: none;
+  stroke: #00f5d4;
+  stroke-width: 7;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.08s linear;
+}
+
+.touch-nitro-btn.active .nitro-ring-fg {
+  stroke: #ff9f1c;
+}
+
+.nitro-btn-inner {
+  text-align: center;
+  pointer-events: none;
+}
+
+.nitro-btn-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: 0.6px;
+}
+
+.nitro-btn-pct {
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #00f5d4;
+}
+
+/* Mobile Landscape HUD Repositioning (clears bottom-left & bottom-right thumb zones) */
+body.is-touch .hud-top-center {
+  top: max(6px, env(safe-area-inset-top, 6px));
+  padding: 5px 14px;
+  gap: 10px;
+}
+
+body.is-touch .hud-timer {
+  font-size: 1.2rem;
+  min-width: 56px;
+}
+
+body.is-touch .hud-metric-label {
+  font-size: 0.58rem;
+}
+
+body.is-touch .hud-metric-val {
+  font-size: 0.98rem;
+}
+
+body.is-touch .hud-divider {
+  height: 20px;
+}
+
+/* Move Minimap to Top-Left on Mobile */
+body.is-touch .hud-bottom-left {
+  top: max(8px, env(safe-area-inset-top, 8px));
+  left: max(10px, env(safe-area-inset-left, 10px));
+  bottom: auto;
+  padding: 5px;
+  border-radius: 16px;
+}
+
+body.is-touch #hud-minimap {
+  width: 118px !important;
+  height: 78px !important;
+  border-radius: 12px !important;
+}
+
+/* Top-Right Controls & Kill Feed */
+body.is-touch .hud-top-right {
+  top: max(8px, env(safe-area-inset-top, 8px));
+  right: max(10px, env(safe-area-inset-right, 10px));
+  gap: 4px;
+}
+
+body.is-touch .icon-btn {
+  padding: 6px 10px;
+  font-size: 0.72rem;
+}
+
+body.is-touch .kill-item {
+  font-size: 0.68rem;
+  padding: 3px 8px;
+}
+
+/* Compact HP & XP Strip at Bottom-Center between thumbs (Nitro shown on right button) */
+body.is-touch .hud-bottom-right {
+  left: 50%;
+  right: auto;
+  bottom: max(10px, env(safe-area-inset-bottom, 10px));
+  transform: translateX(-50%);
+  width: min(260px, 42vw);
+  padding: 7px 10px;
+  gap: 5px;
+}
+
+body.is-touch .bar-wrap-nitro {
+  display: none;
+}
+
+body.is-touch .bar-header {
+  font-size: 0.66rem;
+}
+
+body.is-touch .bar-track {
+  height: 10px;
+  border-width: 1.5px;
+}
+
+body.is-touch .overdrive-badge {
+  font-size: 0.62rem;
+  padding: 2px 6px;
+}
+
+/* Center Banners & Extraction Bar */
+body.is-touch .center-banner {
+  top: 56px;
+  padding: 6px 16px;
+  font-size: 0.88rem;
+}
+
+body.is-touch .extract-progress-panel {
+  top: 98px;
+  width: 240px;
+  padding: 7px 12px;
+}
+
+body.is-touch .extract-label {
+  font-size: 0.68rem;
+}
+
+/* Touch-Friendly Upgrade Cards above thumb reach */
+body.is-touch .upgrade-bar {
+  top: 62px;
+  bottom: auto;
+  gap: 8px;
+  z-index: 30;
+}
+
+body.is-touch .upgrade-card {
+  width: min(176px, 29vw);
+  padding: 9px 10px;
+}
+
+body.is-touch .upgrade-key {
+  display: none;
+}
+
+/* Mobile Landscape Start Menu */
+body.is-touch .menu-overlay {
+  padding: max(10px, env(safe-area-inset-top, 10px)) max(16px, env(safe-area-inset-right, 16px))
+    max(12px, env(safe-area-inset-bottom, 12px)) max(16px, env(safe-area-inset-left, 16px));
+}
+
+body.is-touch .game-title {
+  font-size: 1.65rem;
+}
+
+body.is-touch .game-subtitle {
+  font-size: 0.72rem;
+  margin-top: 2px;
+}
+
+body.is-touch .menu-controls-hint {
+  padding: 6px 10px !important;
+  font-size: 0.68rem !important;
+  max-width: 310px !important;
+}
+
+body.is-touch .menu-bottom {
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+body.is-touch .car-cards {
+  grid-template-columns: repeat(4, minmax(110px, 1fr));
+  gap: 7px;
+}
+
+body.is-touch .car-card {
+  padding: 8px 9px;
+}
+
+body.is-touch .car-card-title {
+  font-size: 0.82rem;
+}
+
+body.is-touch .car-card-sub {
+  font-size: 0.65rem;
+  margin-bottom: 4px;
+}
+
+body.is-touch .play-btn {
+  padding: 12px 26px;
+  font-size: 1.15rem;
+}
+
+body.is-touch .end-card {
+  padding: 16px 20px;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+body.is-touch .leaderboard-table th,
+body.is-touch .leaderboard-table td {
+  padding: 6px 8px;
+  font-size: 0.78rem;
 }

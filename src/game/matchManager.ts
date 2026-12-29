@@ -24,6 +24,7 @@ import { stepPhysics } from './physics';
 import { PowerupSystem } from './powerups';
 import { CarEntity, KillFeedItem } from './types';
 import { WeaponSystem } from './weapons';
+import { vibrate } from '../utils/mobile';
 
 const SPAWN_POINTS: [number, number][] = [
   [0, 82],
@@ -205,6 +206,7 @@ export class MatchManager {
       this.particles.emitShockwaveRing(car.x, car.y + 0.5, car.z, '#ffe066', 9.0);
       this.particles.emitConfetti(car.x, car.y + 0.8, car.z, 18);
       if (car.isPlayer) {
+        vibrate([25, 30, 40]);
         const tierName = car.spec.tierNames[car.weaponLevel - 1];
         this.floatingUI.spawnPopup(
           `TIẾN HÓA CẤP ${car.weaponLevel}: ${tierName.toUpperCase()}!`,
@@ -342,6 +344,7 @@ export class MatchManager {
 
     if (victim.isPlayer || Math.hypot(victim.x - this.player.x, victim.z - this.player.z) < 25) {
       this.addShake(0.75);
+      if (victim.isPlayer) vibrate(65);
     }
 
     // Determine Killer (direct attacker, or most recent attacker within ASSIST_WINDOW)
@@ -582,6 +585,7 @@ export class MatchManager {
         if (a.isPlayer || b.isPlayer) {
           this.audio.playCrash();
           this.addShake(Math.min(0.45, impactSpeed * 0.015));
+          vibrate(14);
         }
         // Ramming damage (boosted by Nitro charge trade-off)
         const speedFactor = Math.min(2.2, impactSpeed / 14);
@@ -697,6 +701,7 @@ export class MatchManager {
         );
         if (car.isPlayer) {
           this.audio.playBankSuccess();
+          vibrate([20, 25, 35]);
           hud.showAnnouncement(
             `NỘP THÀNH CÔNG ${count} LÕI (+${bankedScore} ĐIỂM${overdriveMult > 1 ? ' x2' : ''} & +40% HP)!`,
             2.8

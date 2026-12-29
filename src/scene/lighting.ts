@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { isTouchDevice } from '../utils/mobile';
 
 export interface SceneGraphics {
   renderer: THREE.WebGLRenderer;
@@ -16,13 +17,15 @@ export interface SceneGraphics {
 }
 
 export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
+  const isMobile = isTouchDevice();
+
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !isMobile,
     powerPreference: 'high-performance',
   });
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.35 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -57,7 +60,8 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   const sunLight = new THREE.DirectionalLight('#ffebd2', 2.25);
   sunLight.position.set(55, 62, 42);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  const shadowRes = isMobile ? 1024 : 2048;
+  sunLight.shadow.mapSize.set(shadowRes, shadowRes);
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 220;
   const d = 64;
@@ -81,8 +85,9 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
 
+  const bloomScale = isMobile ? 0.5 : 1.0;
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight),
+    new THREE.Vector2(window.innerWidth * bloomScale, window.innerHeight * bloomScale),
     0.18,
     0.32,
     1.05
@@ -103,7 +108,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     composer.setSize(w, h);
-    bloomPass.resolution.set(w, h);
+    bloomPass.resolution.set(w * bloomScale, h * bloomScale);
   };
 
   window.addEventListener('resize', resize);

@@ -3,6 +3,17 @@ import { CarEntity } from '../game/types';
 import { isTouchDevice } from '../utils/mobile';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
+export interface StartMenuCallbacks {
+  onSelectCar: (id: CarTypeId) => void;
+  onStartMatch: () => void;
+  onToggleMute: () => boolean;
+  isMuted: () => boolean;
+  onToggleQuality: () => 'high' | 'smooth';
+  getQuality: () => 'high' | 'smooth';
+  onToggleFullscreen: () => void;
+  onExitGame: () => void;
+}
+
 function renderPips(val: number): string {
   let html = '';
   for (let i = 1; i <= 5; i++) {
@@ -14,39 +25,61 @@ function renderPips(val: number): string {
 export function renderStartMenu(
   root: HTMLElement,
   selectedCar: CarTypeId,
-  onSelectCar: (id: CarTypeId) => void,
-  onStartMatch: () => void,
-  onExitGame: () => void
+  cb: StartMenuCallbacks
 ) {
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
   const touch = isTouchDevice();
   const showInstallBtn = !isStandalonePWA();
+  const muted = cb.isMuted();
+  const quality = cb.getQuality();
+
   const controlsHint = touch
-    ? `<b>Kéo nửa trái</b>: Lái 360° & Drift nạp Nitro &nbsp;•&nbsp; <b>Giữ nút phải</b>: Nitro Lao Đâm<br/>
-       <span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Thu Hồi Tây/Đông</b> nộp điểm!</span>`
-    : `<b>WASD</b>: Lái & Drift nạp Nitro &nbsp;•&nbsp; <b>Space</b>: Nitro Lao Đâm (tăng húc, khóa súng)<br/>
-       <span style="color:#00f5d4;">Hạ địch/Ăn thùng nhận <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Thu Hồi Tây/Đông</b> nộp chốt điểm!</span>`;
+    ? `<b>Kéo nửa trái:</b> Lái 360° & Drift nạp Nitro<br/><b>Giữ nút phải:</b> Nitro Lao Đâm (tăng húc, khóa súng)<br/><span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Tây/Đông</b> nộp điểm!</span>`
+    : `<b>WASD / Mũi tên:</b> Lái & Drift nạp Nitro<br/><b>Space:</b> Nitro Lao Đâm (tăng húc, khóa súng) • <b>1/2/3:</b> Chọn nâng cấp<br/><span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Tây/Đông</b> nộp điểm!</span>`;
 
   root.innerHTML = `
     <div class="menu-overlay">
       <div class="menu-header">
         <div>
           <div class="game-title">APEX BOUNTY CIRCUIT</div>
-          <div class="game-subtitle">Đấu Trường Săn Lõi Năng Lượng • Đường Nhựa Overdrive & Trạm Thu Hồi</div>
+          <div class="game-subtitle">Đấu Trường Săn Lõi Năng Lượng • Tiến Hóa Vũ Khí 3 Cấp</div>
         </div>
-        <div class="menu-header-right pointer-auto">
-          <div class="menu-top-actions">
+        <button id="btn-open-start-menu" class="chibi-btn menu-drawer-trigger pointer-auto">☰ MENU</button>
+      </div>
+
+      <div id="start-menu-modal" class="pause-overlay pointer-auto" style="display: none;">
+        <div class="chibi-panel pause-card menu-modal-card">
+          <div class="pause-header-row">
+            <div>
+              <div class="pause-title" style="font-size: 1.45rem;">MENU & CÀI ĐẶT</div>
+              <div class="pause-sub" style="margin-bottom: 0;">APEX BOUNTY CIRCUIT</div>
+            </div>
+            <button id="btn-close-start-menu" class="icon-btn modal-close-btn" aria-label="Đóng">✕</button>
+          </div>
+
+          <div class="menu-guide-box">${controlsHint}</div>
+
+          <div class="settings-grid">
+            <button id="btn-menu-mute" class="chibi-btn setting-pill">
+              ${muted ? '🔇 Âm thanh: TẮT' : '🔊 Âm thanh: BẬT'}
+            </button>
+            <button id="btn-menu-quality" class="chibi-btn setting-pill">
+              ✨ Đồ họa: ${quality === 'high' ? 'CAO' : 'MƯỢT'}
+            </button>
+            <button id="btn-menu-fullscreen" class="chibi-btn setting-pill">
+              ⛶ Toàn màn hình
+            </button>
             ${
               showInstallBtn
-                ? `<button id="btn-install-app" class="chibi-btn install-app-btn">📲 TẢI APP</button>`
+                ? `<button id="btn-install-app" class="chibi-btn setting-pill setting-pill-accent">📲 Tải App về máy</button>`
                 : ''
             }
-            <button id="btn-menu-exit" class="chibi-btn exit-btn menu-exit-btn">✕ THOÁT</button>
           </div>
-          <div class="chibi-panel menu-controls-hint" style="padding: 10px 16px; font-size: 0.8rem; color: #cbd5e1; max-width: 520px; line-height: 1.45;">
-            ${controlsHint}
-          </div>
+
+          <button id="btn-menu-exit" class="chibi-btn exit-btn pause-btn" style="margin-top: 10px;">
+            ✕ THOÁT GAME
+          </button>
         </div>
       </div>
 
@@ -96,12 +129,40 @@ export function renderStartMenu(
   root.querySelectorAll<HTMLElement>('.car-card').forEach((el) => {
     el.addEventListener('click', () => {
       const id = el.dataset.car as CarTypeId;
-      onSelectCar(id);
+      cb.onSelectCar(id);
     });
   });
 
-  root.querySelector('#btn-play')?.addEventListener('click', onStartMatch);
-  root.querySelector('#btn-menu-exit')?.addEventListener('click', onExitGame);
+  root.querySelector('#btn-play')?.addEventListener('click', cb.onStartMatch);
+
+  const startMenuModal = root.querySelector('#start-menu-modal') as HTMLElement | null;
+  root.querySelector('#btn-open-start-menu')?.addEventListener('click', () => {
+    if (startMenuModal) startMenuModal.style.display = 'flex';
+  });
+  root.querySelector('#btn-close-start-menu')?.addEventListener('click', () => {
+    if (startMenuModal) startMenuModal.style.display = 'none';
+  });
+  startMenuModal?.addEventListener('click', (e) => {
+    if (e.target === startMenuModal) startMenuModal.style.display = 'none';
+  });
+
+  const btnMute = root.querySelector('#btn-menu-mute') as HTMLButtonElement | null;
+  btnMute?.addEventListener('click', () => {
+    const nextMuted = cb.onToggleMute();
+    btnMute.textContent = nextMuted ? '🔇 Âm thanh: TẮT' : '🔊 Âm thanh: BẬT';
+  });
+
+  const btnQuality = root.querySelector('#btn-menu-quality') as HTMLButtonElement | null;
+  btnQuality?.addEventListener('click', () => {
+    const nextQ = cb.onToggleQuality();
+    btnQuality.textContent = `✨ Đồ họa: ${nextQ === 'high' ? 'CAO' : 'MƯỢT'}`;
+  });
+
+  root.querySelector('#btn-menu-fullscreen')?.addEventListener('click', () => {
+    cb.onToggleFullscreen();
+  });
+
+  root.querySelector('#btn-menu-exit')?.addEventListener('click', cb.onExitGame);
 
   const installModal = root.querySelector('#install-guide-modal') as HTMLElement | null;
   const installBody = root.querySelector('#install-guide-body') as HTMLElement | null;
@@ -117,13 +178,15 @@ export function renderStartMenu(
       return;
     }
     if (result === 'manual_ios' && installModal && installBody) {
+      if (startMenuModal) startMenuModal.style.display = 'none';
       installBody.innerHTML = `
         <p>1. Bấm biểu tượng <b>Chia sẻ (⬆️)</b> ở thanh dưới trình duyệt Safari.</p>
         <p>2. Cuộn xuống chọn <b>"Thêm vào MH chính" (Add to Home Screen)</b> → bấm <b>Thêm</b>.</p>
-        <p style="color:#00f5d4;">Sau đó mở game trực tiếp từ màn hình chính toàn màn hình!</p>
+        <p style="color:#00f5d4;">Sau đó mở game trực tiếp từ màn hình chính!</p>
       `;
       installModal.style.display = 'flex';
     } else if (result === 'manual_other' && installModal && installBody) {
+      if (startMenuModal) startMenuModal.style.display = 'none';
       installBody.innerHTML = `
         <p>1. Bấm nút menu <b>(⋮)</b> ở góc trên trình duyệt Chrome / Edge.</p>
         <p>2. Chọn <b>"Cài đặt ứng dụng"</b> hoặc <b>"Thêm vào màn hình chính"</b>.</p>

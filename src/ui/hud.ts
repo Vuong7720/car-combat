@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ARENA, BOUNTY, POWERUP_INFO, UpgradeOption } from '../config/constants';
 import { ActiveExtractionZone } from '../game/powerups';
 import { CarEntity, KillFeedItem } from '../game/types';
+import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
 export interface HUDController {
   update: (
@@ -35,6 +36,8 @@ export function createHUD(
   initialQuality: 'high' | 'smooth',
   isTouch = false
 ): HUDController {
+  const showInstallBtn = !isStandalonePWA();
+
   root.innerHTML = `
     <div id="hud-indicators" class="offscreen-indicators"></div>
 
@@ -59,27 +62,45 @@ export function createHUD(
 
     <div class="hud-top-right">
       <div class="hud-controls-row pointer-auto">
-        ${isTouch ? '' : '<button id="btn-autoaim" class="icon-btn active">Auto-Aim: BẬT</button>'}
-        ${isTouch ? '<button id="btn-fullscreen" class="icon-btn">Toàn Màn</button>' : ''}
-        <button id="btn-mute" class="icon-btn">Âm thanh: BẬT</button>
-        <button id="btn-pause" class="icon-btn pause-trigger-btn" aria-label="Tạm dừng">⏸</button>
+        <button id="btn-pause" class="icon-btn pause-trigger-btn" aria-label="Menu & Tạm dừng">⏸ MENU</button>
       </div>
       <div id="hud-killfeed" class="kill-feed"></div>
     </div>
 
     <div id="hud-pause-overlay" class="pause-overlay pointer-auto" style="display: none;">
-      <div class="chibi-panel pause-card">
+      <div class="chibi-panel pause-card menu-modal-card">
         <div class="pause-title">TẠM DỪNG</div>
         <div class="pause-sub">APEX BOUNTY CIRCUIT</div>
-        <div class="pause-actions">
-          <button id="btn-pause-resume" class="chibi-btn play-btn pause-btn">TIẾP TỤC</button>
-          <button id="btn-pause-quality" class="chibi-btn secondary-btn pause-btn">
-            ĐỒ HỌA: ${initialQuality === 'high' ? 'SẮC NÉT (CAO)' : 'SIÊU MƯỢT'}
+
+        <button id="btn-pause-resume" class="chibi-btn play-btn pause-btn">▶ TIẾP TỤC</button>
+
+        <div class="settings-grid" style="margin: 10px 0;">
+          <button id="btn-mute" class="chibi-btn setting-pill">🔊 Âm thanh: BẬT</button>
+          <button id="btn-pause-quality" class="chibi-btn setting-pill">
+            ✨ Đồ họa: ${initialQuality === 'high' ? 'CAO' : 'MƯỢT'}
           </button>
-          <button id="btn-pause-restart" class="chibi-btn secondary-btn pause-btn">CHƠI LẠI</button>
-          <button id="btn-pause-menu" class="chibi-btn secondary-btn pause-btn">CHỌN XE KHÁC</button>
-          <button id="btn-pause-exit" class="chibi-btn exit-btn pause-btn">THOÁT GAME</button>
+          ${
+            isTouch
+              ? '<button id="btn-fullscreen" class="chibi-btn setting-pill">⛶ Toàn màn hình</button>'
+              : '<button id="btn-autoaim" class="chibi-btn setting-pill">🎯 Auto-Aim: BẬT</button>'
+          }
+          ${
+            showInstallBtn
+              ? '<button id="btn-pause-install" class="chibi-btn setting-pill setting-pill-accent">📲 Tải App</button>'
+              : isTouch
+              ? ''
+              : '<button id="btn-fullscreen" class="chibi-btn setting-pill">⛶ Toàn màn hình</button>'
+          }
         </div>
+
+        <div class="pause-nav-row">
+          <button id="btn-pause-restart" class="chibi-btn secondary-btn pause-btn-sm">↻ CHƠI LẠI</button>
+          <button id="btn-pause-menu" class="chibi-btn secondary-btn pause-btn-sm">🚗 CHỌN XE</button>
+        </div>
+
+        <button id="btn-pause-exit" class="chibi-btn exit-btn pause-btn" style="margin-top: 8px;">
+          ✕ THOÁT GAME
+        </button>
       </div>
     </div>
 
@@ -152,6 +173,7 @@ export function createHUD(
   const pauseOverlay = root.querySelector('#hud-pause-overlay') as HTMLElement;
   const btnPauseResume = root.querySelector('#btn-pause-resume') as HTMLButtonElement;
   const btnPauseQuality = root.querySelector('#btn-pause-quality') as HTMLButtonElement;
+  const btnPauseInstall = root.querySelector('#btn-pause-install') as HTMLButtonElement | null;
   const btnPauseRestart = root.querySelector('#btn-pause-restart') as HTMLButtonElement;
   const btnPauseMenu = root.querySelector('#btn-pause-menu') as HTMLButtonElement;
   const btnPauseExit = root.querySelector('#btn-pause-exit') as HTMLButtonElement;
@@ -163,7 +185,17 @@ export function createHUD(
   btnPauseResume.addEventListener('click', onTogglePause);
   btnPauseQuality.addEventListener('click', () => {
     const next = onToggleQuality();
-    btnPauseQuality.textContent = `ĐỒ HỌA: ${next === 'high' ? 'SẮC NÉT (CAO)' : 'SIÊU MƯỢT'}`;
+    btnPauseQuality.textContent = `✨ Đồ họa: ${next === 'high' ? 'CAO' : 'MƯỢT'}`;
+  });
+  btnPauseInstall?.addEventListener('click', async () => {
+    const res = await triggerPWAInstall();
+    if (res === 'installed') {
+      btnPauseInstall.style.display = 'none';
+    } else if (res === 'manual_ios') {
+      showAnnouncement('Safari: Bấm Chia sẻ (⬆️) → Thêm vào MH chính!', 3.8);
+    } else if (res === 'manual_other') {
+      showAnnouncement('Chrome: Bấm Menu (⋮) → Cài đặt ứng dụng!', 3.8);
+    }
   });
   btnPauseRestart.addEventListener('click', onRestart);
   btnPauseMenu.addEventListener('click', onBackToMenu);
@@ -171,7 +203,7 @@ export function createHUD(
 
   const setPaused = (paused: boolean) => {
     pauseOverlay.style.display = paused ? 'flex' : 'none';
-    btnPause.textContent = paused ? '▶' : '⏸';
+    btnPause.textContent = paused ? '▶' : '⏸ MENU';
   };
 
   const minimap = root.querySelector('#hud-minimap') as HTMLCanvasElement;
@@ -370,12 +402,11 @@ export function createHUD(
     timerEl.textContent = `${mm}:${ss}`;
     timerEl.classList.toggle('urgent', sec <= 30);
 
-    // Buttons
+    // Buttons inside Pause Menu
     if (btnAutoAim) {
-      btnAutoAim.textContent = autoAim ? 'Auto-Aim: BẬT' : 'Ngắm Chuột';
-      btnAutoAim.classList.toggle('active', autoAim);
+      btnAutoAim.textContent = autoAim ? '🎯 Auto-Aim: BẬT' : '🖱️ Ngắm Chuột';
     }
-    btnMute.textContent = muted ? (isTouch ? '🔇' : 'Âm thanh: TẮT') : isTouch ? '🔊' : 'Âm thanh: BẬT';
+    btnMute.textContent = muted ? '🔇 Âm thanh: TẮT' : '🔊 Âm thanh: BẬT';
 
     // Bars (hide fill completely when <= 0 so no residual pill sliver remains)
     const hpPct = player.hp <= 0 ? 0 : Math.max(0, (player.hp / player.maxHp) * 100);

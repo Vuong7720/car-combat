@@ -129,17 +129,24 @@ function showMenu() {
   hud = null;
   match.cleanup();
   setPreviewCar(selectedCar);
-  renderStartMenu(
-    uiRoot,
-    selectedCar,
-    (id) => {
+  renderStartMenu(uiRoot, selectedCar, {
+    onSelectCar: (id) => {
       selectedCar = id;
       setPreviewCar(id);
       showMenu();
     },
-    startGame,
-    exitGame
-  );
+    onStartMatch: startGame,
+    onToggleMute: () => audio.toggleMute(),
+    isMuted: () => audio.isMuted(),
+    onToggleQuality: () => {
+      const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
+      gfx.setQuality(next);
+      return next;
+    },
+    getQuality: () => gfx.getQuality(),
+    onToggleFullscreen: toggleFullscreen,
+    onExitGame: exitGame,
+  });
 }
 
 function startGame() {

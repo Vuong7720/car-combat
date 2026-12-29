@@ -247,16 +247,24 @@ export function createHUD(
       )
       .join('');
 
+    let picked = false;
     const pick = (opt: UpgradeOption) => {
+      if (picked) return;
+      picked = true;
       hideUpgradeChoices();
       onPick(opt);
     };
 
     upgradesEl.querySelectorAll<HTMLElement>('.upgrade-card').forEach((el) => {
-      el.addEventListener('click', () => {
+      const handleSelect = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
         const idx = Number(el.dataset.idx);
         pick(options[idx]);
-      });
+      };
+      // pointerdown works immediately during multi-touch (while other thumb holds joystick!)
+      el.addEventListener('pointerdown', handleSelect);
+      el.addEventListener('click', handleSelect);
     });
 
     if (upgradeAutoTimer) window.clearTimeout(upgradeAutoTimer);
@@ -446,9 +454,10 @@ export function createHUD(
       respawnEl.style.display = 'none';
     }
 
-    // Kill feed (only mutate DOM when feed actually changes!)
+    // Kill feed (only mutate DOM when feed actually changes; cap to 2 compact lines on mobile)
+    const maxFeed = isTouch ? 2 : 4;
     const killFeedHtml = killFeed
-      .slice(0, 4)
+      .slice(0, maxFeed)
       .map((item) => `<div class="kill-item" style="border-left: 3px solid ${item.color}">${item.text}</div>`)
       .join('');
     if (killFeedHtml !== lastKillFeedHtml) {

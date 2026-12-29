@@ -1253,8 +1253,10 @@ body.is-touch .icon-btn {
 }
 
 body.is-touch .kill-item {
-  font-size: 0.68rem;
-  padding: 3px 8px;
+  font-size: 0.62rem;
+  padding: 2px 7px;
+  background: rgba(15, 23, 42, 0.68);
+  border-width: 1px;
 }
 
 /* Compact HP & XP Strip at Bottom-Center between thumbs (Nitro shown on right button) */
@@ -1286,34 +1288,59 @@ body.is-touch .overdrive-badge {
   padding: 2px 6px;
 }
 
-/* Center Banners & Extraction Bar */
+/* Center Banners & Extraction Bar (Compact & translucent on mobile so gameplay view stays clear) */
 body.is-touch .center-banner {
-  top: 56px;
-  padding: 6px 16px;
-  font-size: 0.88rem;
+  top: 48px;
+  padding: 4px 12px;
+  font-size: 0.72rem;
+  max-width: 72vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1.5px solid #ff4d6d;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
 }
 
 body.is-touch .extract-progress-panel {
-  top: 98px;
-  width: 240px;
-  padding: 7px 12px;
+  top: 76px;
+  width: 215px;
+  padding: 5px 10px;
 }
 
 body.is-touch .extract-label {
-  font-size: 0.68rem;
+  font-size: 0.62rem;
+  margin-bottom: 4px;
 }
 
-/* Touch-Friendly Upgrade Cards above thumb reach */
+body.is-touch .offscreen-tag {
+  padding: 3px 7px;
+  font-size: 0.64rem;
+  gap: 4px;
+}
+
+/* Touch-Friendly Upgrade Cards above thumb reach (compact so center car stays visible) */
 body.is-touch .upgrade-bar {
-  top: 62px;
+  top: 50px;
   bottom: auto;
-  gap: 8px;
+  gap: 6px;
   z-index: 30;
 }
 
 body.is-touch .upgrade-card {
-  width: min(176px, 29vw);
-  padding: 9px 10px;
+  width: min(154px, 28vw);
+  padding: 7px 8px;
+  touch-action: manipulation;
+}
+
+body.is-touch .upgrade-card > div:nth-child(2) {
+  font-size: 0.78rem !important;
+}
+
+body.is-touch .upgrade-card > div:nth-child(3) {
+  font-size: 0.64rem !important;
+  line-height: 1.22 !important;
 }
 
 body.is-touch .upgrade-key {

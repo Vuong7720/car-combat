@@ -247,12 +247,7 @@ export const ELECTRIC_TRAPS = [
   { x: 65, z: -54, w: 8.5, d: 8.5, phaseOffset: 4.6 },
 ];
 
-export const SWEEPER_BARS = [
-  { x: -28, z: 0, length: 13.5, speed: 0.75, phase: 0 },
-  { x: 28, z: 0, length: 13.5, speed: -0.75, phase: Math.PI * 0.5 },
-  { x: -95, z: 0, length: 11.5, speed: 0.65, phase: 1.1 },
-  { x: 95, z: 0, length: 11.5, speed: -0.65, phase: 2.2 },
-];
+export const SWEEPER_BARS: { x: number; z: number; length: number; speed: number; phase: number }[] = [];
 
 export interface UpgradeOption {
   id: UpgradeId;

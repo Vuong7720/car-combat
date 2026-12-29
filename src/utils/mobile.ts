@@ -18,6 +18,15 @@ export function syncMobileBodyClasses(): { isTouch: boolean; portrait: boolean }
   return { isTouch, portrait };
 }
 
+export function lockLandscapeOnly(): void {
+  const orientation = screen.orientation as ScreenOrientation & {
+    lock?: (orientation: string) => Promise<void>;
+  };
+  if (orientation && typeof orientation.lock === 'function') {
+    orientation.lock('landscape').catch(() => {});
+  }
+}
+
 export function requestFullscreenAndLandscape(): void {
   const docEl = document.documentElement as HTMLElement & {
     webkitRequestFullscreen?: () => Promise<void> | void;
@@ -34,12 +43,7 @@ export function requestFullscreenAndLandscape(): void {
     }
   }
 
-  const orientation = screen.orientation as ScreenOrientation & {
-    lock?: (orientation: string) => Promise<void>;
-  };
-  if (orientation && typeof orientation.lock === 'function') {
-    orientation.lock('landscape').catch(() => {});
-  }
+  lockLandscapeOnly();
 }
 
 export function toggleFullscreen(): void {

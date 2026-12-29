@@ -19,11 +19,12 @@ import {
   exitFullscreenAndUnlock,
   isPortrait,
   isTouchDevice,
+  lockLandscapeOnly,
   requestFullscreenAndLandscape,
   syncMobileBodyClasses,
   toggleFullscreen,
 } from './utils/mobile';
-import { initPWAInstall } from './utils/pwa';
+import { initPWAInstall, isStandalonePWA } from './utils/pwa';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -155,7 +156,11 @@ function startGame() {
   const touch = isTouchDevice();
   if (touch) {
     autoAim = true;
-    requestFullscreenAndLandscape();
+    if (isStandalonePWA()) {
+      lockLandscapeOnly();
+    } else {
+      requestFullscreenAndLandscape();
+    }
   }
   if (previewRig) {
     gfx.scene.remove(previewRig.root);

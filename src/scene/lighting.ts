@@ -4,7 +4,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { isTouchDevice } from '../utils/mobile';
+
+export type GraphicsQuality = 'high' | 'smooth';
 
 export interface SceneGraphics {
   renderer: THREE.WebGLRenderer;
@@ -13,19 +14,22 @@ export interface SceneGraphics {
   composer: EffectComposer;
   sunLight: THREE.DirectionalLight;
   updateShadowTarget: (x: number, z: number) => void;
+  setQuality: (quality: GraphicsQuality) => void;
+  getQuality: () => GraphicsQuality;
   resize: () => void;
 }
 
 export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
-  const isMobile = isTouchDevice();
+  let quality: GraphicsQuality = 'high';
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: !isMobile,
+    antialias: true,
     powerPreference: 'high-performance',
   });
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.35 : 2));
+  // Always start sharp (pixelRatio up to 2 on both PC & mobile) so mobile screens aren't blurry
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -60,8 +64,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   const sunLight = new THREE.DirectionalLight('#ffebd2', 2.25);
   sunLight.position.set(55, 62, 42);
   sunLight.castShadow = true;
-  const shadowRes = isMobile ? 1024 : 2048;
-  sunLight.shadow.mapSize.set(shadowRes, shadowRes);
+  sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 220;
   const d = 64;
@@ -82,12 +85,22 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   centerSpot.position.set(0, 12, 2);
   scene.add(centerSpot);
 
-  const composer = new EffectComposer(renderer);
+  // Multisampled WebGL2 render target keeps edges razor-sharp through post-processing
+  const isWebGL2 = renderer.capabilities.isWebGL2;
+  const pr = renderer.getPixelRatio();
+  const renderTarget = new THREE.WebGLRenderTarget(
+    Math.max(1, Math.floor(window.innerWidth * pr)),
+    Math.max(1, Math.floor(window.innerHeight * pr)),
+    {
+      type: THREE.HalfFloatType,
+      samples: isWebGL2 ? 4 : 0,
+    }
+  );
+  const composer = new EffectComposer(renderer, renderTarget);
   composer.addPass(new RenderPass(scene, camera));
 
-  const bloomScale = isMobile ? 0.5 : 1.0;
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth * bloomScale, window.innerHeight * bloomScale),
+    new THREE.Vector2(window.innerWidth, window.innerHeight),
     0.18,
     0.32,
     1.05
@@ -101,14 +114,27 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     sunLight.target.updateMatrixWorld();
   };
 
-  const resize = () => {
+  const applyResolution = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const maxPR = quality === 'high' ? 2 : 1.25;
+    const bloomScale = quality === 'high' ? 1.0 : 0.5;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPR));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     composer.setSize(w, h);
     bloomPass.resolution.set(w * bloomScale, h * bloomScale);
+  };
+
+  const setQuality = (next: GraphicsQuality) => {
+    quality = next;
+    bloomPass.enabled = true;
+    applyResolution();
+  };
+
+  const resize = () => {
+    applyResolution();
   };
 
   window.addEventListener('resize', resize);
@@ -120,6 +146,8 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     composer,
     sunLight,
     updateShadowTarget,
+    setQuality,
+    getQuality: () => quality,
     resize,
   };
 }

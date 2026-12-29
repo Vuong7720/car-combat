@@ -22,6 +22,7 @@ import {
   syncMobileBodyClasses,
   toggleFullscreen,
 } from './utils/mobile';
+import { initPWAInstall } from './utils/pwa';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -56,7 +57,8 @@ let paused = false;
 let hud: HUDController | null = null;
 let touchControls: TouchControlsController | null = null;
 
-// Sync mobile/portrait classes & wire rotate overlay button
+// Sync mobile/portrait classes, PWA install hook & wire rotate overlay button
+initPWAInstall();
 syncMobileBodyClasses();
 window.addEventListener('resize', () => {
   syncMobileBodyClasses();
@@ -142,6 +144,12 @@ function startGame() {
     () => setPausedState(!paused),
     () => startGame(),
     () => showMenu(),
+    () => {
+      const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
+      gfx.setQuality(next);
+      return next;
+    },
+    gfx.getQuality(),
     touch
   );
   if (touch) {

@@ -1,6 +1,7 @@
 import { CAR_SPECS, CarTypeId } from '../config/constants';
 import { CarEntity } from '../game/types';
 import { isTouchDevice } from '../utils/mobile';
+import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
 function renderPips(val: number): string {
   let html = '';
@@ -19,6 +20,7 @@ export function renderStartMenu(
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
   const touch = isTouchDevice();
+  const showInstallBtn = !isStandalonePWA();
   const controlsHint = touch
     ? `<b>Kéo nửa trái</b>: Lái 360° & Drift nạp Nitro &nbsp;•&nbsp; <b>Giữ nút phải</b>: Nitro Lao Đâm<br/>
        <span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Thu Hồi Tây/Đông</b> nộp điểm!</span>`
@@ -32,8 +34,23 @@ export function renderStartMenu(
           <div class="game-title">APEX BOUNTY CIRCUIT</div>
           <div class="game-subtitle">Đấu Trường Săn Lõi Năng Lượng • Đường Nhựa Overdrive & Trạm Thu Hồi</div>
         </div>
-        <div class="chibi-panel menu-controls-hint" style="padding: 10px 16px; font-size: 0.8rem; color: #cbd5e1; max-width: 520px; line-height: 1.45;">
-          ${controlsHint}
+        <div class="menu-header-right pointer-auto">
+          ${
+            showInstallBtn
+              ? `<button id="btn-install-app" class="chibi-btn install-app-btn">📲 TẢI APP VỀ MÁY</button>`
+              : ''
+          }
+          <div class="chibi-panel menu-controls-hint" style="padding: 10px 16px; font-size: 0.8rem; color: #cbd5e1; max-width: 520px; line-height: 1.45;">
+            ${controlsHint}
+          </div>
+        </div>
+      </div>
+
+      <div id="install-guide-modal" class="pause-overlay pointer-auto" style="display: none;">
+        <div class="chibi-panel pause-card" style="max-width: 390px;">
+          <div class="pause-title" style="font-size: 1.35rem;">CÀI ĐẶT APEX 3D VỀ MÁY</div>
+          <div id="install-guide-body" class="install-guide-body"></div>
+          <button id="btn-close-install-guide" class="chibi-btn play-btn pause-btn" style="margin-top: 14px;">ĐÃ HIỂU</button>
         </div>
       </div>
 
@@ -80,6 +97,36 @@ export function renderStartMenu(
   });
 
   root.querySelector('#btn-play')?.addEventListener('click', onStartMatch);
+
+  const installModal = root.querySelector('#install-guide-modal') as HTMLElement | null;
+  const installBody = root.querySelector('#install-guide-body') as HTMLElement | null;
+  root.querySelector('#btn-close-install-guide')?.addEventListener('click', () => {
+    if (installModal) installModal.style.display = 'none';
+  });
+
+  root.querySelector('#btn-install-app')?.addEventListener('click', async () => {
+    const result = await triggerPWAInstall();
+    if (result === 'installed') {
+      const btn = root.querySelector('#btn-install-app') as HTMLElement | null;
+      if (btn) btn.style.display = 'none';
+      return;
+    }
+    if (result === 'manual_ios' && installModal && installBody) {
+      installBody.innerHTML = `
+        <p>1. Bấm biểu tượng <b>Chia sẻ (⬆️)</b> ở thanh dưới trình duyệt Safari.</p>
+        <p>2. Cuộn xuống chọn <b>"Thêm vào MH chính" (Add to Home Screen)</b> → bấm <b>Thêm</b>.</p>
+        <p style="color:#00f5d4;">Sau đó mở game trực tiếp từ màn hình chính toàn màn hình!</p>
+      `;
+      installModal.style.display = 'flex';
+    } else if (result === 'manual_other' && installModal && installBody) {
+      installBody.innerHTML = `
+        <p>1. Bấm nút menu <b>(⋮)</b> ở góc trên trình duyệt Chrome / Edge.</p>
+        <p>2. Chọn <b>"Cài đặt ứng dụng"</b> hoặc <b>"Thêm vào màn hình chính"</b>.</p>
+        <p style="color:#00f5d4;">Mở icon ngoài màn hình chính để chơi ngay không cần mở link!</p>
+      `;
+      installModal.style.display = 'flex';
+    }
+  });
 }
 
 export function renderEndScreen(

@@ -30,6 +30,8 @@ export function createHUD(
   onTogglePause: () => void,
   onRestart: () => void,
   onBackToMenu: () => void,
+  onToggleQuality: () => 'high' | 'smooth',
+  initialQuality: 'high' | 'smooth',
   isTouch = false
 ): HUDController {
   root.innerHTML = `
@@ -70,6 +72,9 @@ export function createHUD(
         <div class="pause-sub">APEX BOUNTY CIRCUIT</div>
         <div class="pause-actions">
           <button id="btn-pause-resume" class="chibi-btn play-btn pause-btn">TIẾP TỤC</button>
+          <button id="btn-pause-quality" class="chibi-btn secondary-btn pause-btn">
+            ĐỒ HỌA: ${initialQuality === 'high' ? 'SẮC NÉT (CAO)' : 'TIẾT KIỆM PIN'}
+          </button>
           <button id="btn-pause-restart" class="chibi-btn secondary-btn pause-btn">CHƠI LẠI</button>
           <button id="btn-pause-menu" class="chibi-btn secondary-btn pause-btn">CHỌN XE KHÁC</button>
         </div>
@@ -144,6 +149,7 @@ export function createHUD(
   const btnPause = root.querySelector('#btn-pause') as HTMLButtonElement;
   const pauseOverlay = root.querySelector('#hud-pause-overlay') as HTMLElement;
   const btnPauseResume = root.querySelector('#btn-pause-resume') as HTMLButtonElement;
+  const btnPauseQuality = root.querySelector('#btn-pause-quality') as HTMLButtonElement;
   const btnPauseRestart = root.querySelector('#btn-pause-restart') as HTMLButtonElement;
   const btnPauseMenu = root.querySelector('#btn-pause-menu') as HTMLButtonElement;
 
@@ -152,6 +158,10 @@ export function createHUD(
   btnFullscreen?.addEventListener('click', onToggleFullscreen);
   btnPause.addEventListener('click', onTogglePause);
   btnPauseResume.addEventListener('click', onTogglePause);
+  btnPauseQuality.addEventListener('click', () => {
+    const next = onToggleQuality();
+    btnPauseQuality.textContent = `ĐỒ HỌA: ${next === 'high' ? 'SẮC NÉT (CAO)' : 'TIẾT KIỆM PIN'}`;
+  });
   btnPauseRestart.addEventListener('click', onRestart);
   btnPauseMenu.addEventListener('click', onBackToMenu);
 

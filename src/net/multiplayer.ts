@@ -258,7 +258,7 @@ export class MultiplayerRoom {
       }, 11000);
 
       peer.on('open', () => {
-        const conn = peer.connect(`${ROOM_PREFIX}${code}`, { reliable: false });
+        const conn = peer.connect(`${ROOM_PREFIX}${code}`, { reliable: true });
         this.hostConn = conn;
 
         conn.on('open', () => {

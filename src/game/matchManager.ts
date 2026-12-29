@@ -406,38 +406,42 @@ export class MatchManager {
       car.level++;
       car.nextLevelXp = Math.round(car.nextLevelXp * 1.35);
 
-      // Pick 3 random upgrade cards (exclude weapon_up once maxed at Lv3, customize title/desc for car's next tier!)
-      const pool = (
-        car.weaponLevel >= 3
-          ? UPGRADE_OPTIONS.filter((u) => u.id !== 'weapon_up')
-          : UPGRADE_OPTIONS
-      ).map((u) => {
-        if (u.id === 'weapon_up' && car.weaponLevel < 3) {
-          const nextLv = car.weaponLevel + 1;
-          return {
-            ...u,
-            badge: `TIẾN HÓA CẤP ${nextLv}`,
-            title: car.spec.tierNames[nextLv - 1],
-            desc: car.spec.tierDescs[nextLv - 1],
-          };
-        }
-        return u;
-      });
-      const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
+      // Always guarantee Weapon Evolution card in slot #1 while weaponLevel < 3!
+      let choices: UpgradeOption[];
+      if (car.weaponLevel < 3) {
+        const nextLv = car.weaponLevel + 1;
+        const baseWeaponOpt = UPGRADE_OPTIONS.find((u) => u.id === 'weapon_up')!;
+        const weaponEvoCard: UpgradeOption = {
+          ...baseWeaponOpt,
+          badge: `★ TIẾN HÓA VŨ KHÍ CẤP ${nextLv}`,
+          title: car.spec.tierNames[nextLv - 1],
+          desc: car.spec.tierDescs[nextLv - 1],
+          color: '#ffe066',
+        };
+        const others = UPGRADE_OPTIONS.filter((u) => u.id !== 'weapon_up')
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 2);
+        choices = [weaponEvoCard, ...others];
+      } else {
+        choices = UPGRADE_OPTIONS.filter((u) => u.id !== 'weapon_up')
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 3);
+      }
+
       if (car.isPlayer) {
         this.audio.playLevelUp();
         this.floatingUI.spawnPopup('LEVEL UP!', car.x, car.y + 1.0, car.z, '#ffe066', 1.25);
         this.particles.emitConfetti(car.x, car.y, car.z, 14);
-        this.pendingUpgradeChoices = shuffled;
-        hud.showUpgradeChoices(shuffled, (opt) => {
+        this.pendingUpgradeChoices = choices;
+        hud.showUpgradeChoices(choices, (opt) => {
           this.applyUpgrade(car, opt);
           this.pendingUpgradeChoices = null;
         });
       } else if (car.isHuman && this.role === 'host') {
-        this.remotePendingUpgrades.set(car.id, shuffled);
-        this.net?.hostSendUpgradeOffer(car.id, shuffled);
+        this.remotePendingUpgrades.set(car.id, choices);
+        this.net?.hostSendUpgradeOffer(car.id, choices);
       } else {
-        this.applyUpgrade(car, shuffled[0]);
+        this.applyUpgrade(car, choices[0]);
       }
     }
   }
@@ -537,10 +541,11 @@ export class MatchManager {
     if (killer && killer.id !== victim.id) {
       killer.kills++;
       killer.score += MATCH.KILL_SCORE;
-      // Award Bounty Cores + small Kill Sustain heal (+15% HP)
+      // Award Bounty Cores + small Kill Sustain heal (+15% HP) + direct Kill XP (+35 XP)
       const addedCores = Math.min(BOUNTY.MAX_CORES - killer.cores, BOUNTY.KILL_CORES);
       killer.cores += addedCores;
       killer.hp = Math.min(killer.maxHp, killer.hp + killer.maxHp * 0.15);
+      this.giveXP(killer, 35, hud);
 
       if (prevVictimCores >= BOUNTY.MOST_WANTED_MIN_CORES) {
         hud.showAnnouncement(
@@ -884,6 +889,7 @@ export class MatchManager {
         car.bankedCores += count;
         car.cores = 0;
         car.hp = Math.min(car.maxHp, car.hp + car.maxHp * BOUNTY.EXTRACTION_HEAL_RATIO);
+        this.giveXP(car, count * 25, hud);
 
         this.particles.emitConfetti(car.x, car.y, car.z, 24);
         this.floatingUI.spawnPopup(
@@ -1111,8 +1117,25 @@ export class MatchManager {
         car.nextLevelXp = nextXp;
         car.level = lvl;
         if (car.weaponLevel !== wLvl) {
+          const evolved = wLvl > car.weaponLevel;
           car.weaponLevel = wLvl;
           car.rig.setWeaponLevel(wLvl);
+          if (evolved) {
+            this.particles.emitShockwaveRing(car.x, car.y + 0.5, car.z, '#ffe066', 9.0);
+            this.particles.emitConfetti(car.x, car.y + 0.8, car.z, 18);
+            if (car.isPlayer) {
+              vibrate([25, 30, 40]);
+              const tierName = car.spec.tierNames[wLvl - 1];
+              this.floatingUI.spawnPopup(
+                `TIẾN HÓA CẤP ${wLvl}: ${tierName.toUpperCase()}!`,
+                car.x,
+                car.y + 1.4,
+                car.z,
+                '#ffe066',
+                1.35
+              );
+            }
+          }
         }
         car.cores = cores;
         car.bankedCores = bankedCores;

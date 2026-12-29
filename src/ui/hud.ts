@@ -235,7 +235,7 @@ export function createHUD(
     upgradesEl.innerHTML = options
       .map(
         (opt, i) => `
-        <div class="upgrade-card" data-idx="${i}">
+        <div class="upgrade-card ${opt.id === 'weapon_up' ? 'upgrade-card-vip' : ''}" data-idx="${i}">
           <div style="display: flex; align-items: center; margin-bottom: 5px;">
             <span class="upgrade-key">${i + 1}</span>
             <span style="font-size: 0.7rem; font-weight: 900; color: ${opt.color};">${opt.badge}</span>

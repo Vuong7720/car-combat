@@ -6,7 +6,6 @@ export interface RaceTrackCatalogEntry {
   name: string;
   shortName: string;
   bannerTitle: string;
-  icon: string;
   subtitle: string;
   lengthLabel: string;
   accentColor: string;
@@ -17,20 +16,18 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackCatalogEntry> = {
     id: 'sunset_bay',
     name: 'Vịnh Hoàng Hôn',
     shortName: 'VỊNH HOÀNG HÔN',
-    bannerTitle: '☀ SUNSET COASTAL BAY GP 🏁',
-    icon: '☀',
-    subtitle: '2.0 km • Biển & Cầu Vượt',
-    lengthLabel: '2.0 km',
+    bannerTitle: 'SUNSET COASTAL BAY GP',
+    subtitle: '2,0 km, bờ biển',
+    lengthLabel: '2,0 km',
     accentColor: '#ffbe0b',
   },
   neon_canyon: {
     id: 'neon_canyon',
     name: 'Hẻm Núi Neon',
     shortName: 'HẺM NÚI NEON',
-    bannerTitle: '🌃 NEON CYBER CANYON GP ⚡',
-    icon: '🌃',
-    subtitle: '2.2 km • Đêm Cyberpunk & Cầu Laser',
-    lengthLabel: '2.2 km',
+    bannerTitle: 'NEON CYBER CANYON GP',
+    subtitle: '2,2 km, thành phố đêm',
+    lengthLabel: '2,2 km',
     accentColor: '#00f5d4',
   },
 };
@@ -95,7 +92,6 @@ export interface RaceItemMeta {
   id: RaceItemId;
   name: string;
   shortName: string;
-  icon: string;
   color: string;
   kind: 'buff' | 'attack';
   desc: string;
@@ -107,8 +103,7 @@ export const RACE_ITEMS: Record<RaceItemId, RaceItemMeta> = {
     id: 'turbo',
     name: 'Turbo Boost',
     shortName: 'TURBO',
-    icon: '🔥',
-    color: '#ff9f1c',
+    color: '#ffa23a',
     kind: 'buff',
     desc: 'Bùng nổ +55% tốc độ & xuyên off-road',
     charges: 1,
@@ -117,8 +112,7 @@ export const RACE_ITEMS: Record<RaceItemId, RaceItemMeta> = {
     id: 'triple_turbo',
     name: 'Triple Turbo',
     shortName: '3x TURBO',
-    icon: '⚡',
-    color: '#facc15',
+    color: '#ffc95c',
     kind: 'buff',
     desc: '3 lần kích hoạt tăng tốc liên tiếp',
     charges: 3,
@@ -127,8 +121,7 @@ export const RACE_ITEMS: Record<RaceItemId, RaceItemMeta> = {
     id: 'shield',
     name: 'Khiên Aegis',
     shortName: 'KHIÊN',
-    icon: '🛡️',
-    color: '#00f5d4',
+    color: '#7ed3b2',
     kind: 'buff',
     desc: 'Chặn 1 đòn đánh & húc văng đối thủ',
     charges: 1,
@@ -137,8 +130,7 @@ export const RACE_ITEMS: Record<RaceItemId, RaceItemMeta> = {
     id: 'star',
     name: 'Siêu Sao Vô Địch',
     shortName: 'SIÊU SAO',
-    icon: '⭐',
-    color: '#fde047',
+    color: '#ffe39a',
     kind: 'buff',
     desc: 'Bất tử +35% tốc độ, đâm văng mọi xe',
     charges: 1,
@@ -147,8 +139,7 @@ export const RACE_ITEMS: Record<RaceItemId, RaceItemMeta> = {
     id: 'rocket',
     name: 'Tên Lửa Đuổi',
     shortName: 'TÊN LỬA',
-    icon: '🚀',
-    color: '#ff3b5c',
+    color: '#ff6f5c',
     kind: 'attack',
     desc: 'Khóa mục tiêu xe ngay phía trước',
     charges: 1,
@@ -157,8 +148,7 @@ export const RACE_ITEMS: Record<RaceItemId, RaceItemMeta> = {
     id: 'oil_mine',
     name: 'Bẫy Dầu Plasma',
     shortName: 'BẪY DẦU',
-    icon: '🛢️',
-    color: '#a855f7',
+    color: '#b592f0',
     kind: 'attack',
     desc: 'Thả bẫy sau lưng làm xe địch xoay vòng',
     charges: 1,
@@ -167,8 +157,7 @@ export const RACE_ITEMS: Record<RaceItemId, RaceItemMeta> = {
     id: 'emp',
     name: 'Bão Sét EMP',
     shortName: 'SÉT EMP',
-    icon: '🌩️',
-    color: '#38bdf8',
+    color: '#8cc4ff',
     kind: 'attack',
     desc: 'Giáng sét thu nhỏ & làm chậm mọi xe xếp trên',
     charges: 1,
@@ -177,8 +166,7 @@ export const RACE_ITEMS: Record<RaceItemId, RaceItemMeta> = {
     id: 'apex_strike',
     name: 'Apex Strike',
     shortName: 'SĂN TOP 1',
-    icon: '☄️',
-    color: '#0ea5e9',
+    color: '#6aa8ff',
     kind: 'attack',
     desc: 'Bay thẳng tới nổ tung xe dẫn đầu hạng 1!',
     charges: 1,

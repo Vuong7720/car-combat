@@ -1,0 +1,52 @@
+/** Line icons drawn on a 24×24 grid. They inherit the text colour and size of their parent. */
+const PATHS = {
+  play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h10"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  sound: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 010 6M18 6.5a7.8 7.8 0 010 11"/>',
+  mute: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
+  fullscreen: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  restart: '<path d="M5 12a7 7 0 107-7H7"/><path d="M10 1.8L6.8 5 10 8.2"/>',
+  flag: '<path d="M5 21V4M5 4h14l-3 4.5L19 13H5"/>',
+  users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c.4-3.4 2.7-5.2 6-5.2s5.600 1.800 6 5.200M16 5.600a3.200 3.200 0 010 5.800M17.500 14.200c2 .7 3.200 2.300 3.500 4.800"/>',
+  user: '<circle cx="12" cy="8" r="3.600"/><path d="M5 20c.5-4 3.200-6 7-6s6.500 2 7 6"/>',
+  copy: '<path d="M9 8h11v12H9z"/><path d="M15 8V4H4v12h5"/>',
+  download: '<path d="M12 4v11M7.500 10.800L12 15.300l4.500-4.500M4.500 20h15"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+  mouse: '<path d="M12 3a5 5 0 015 5v8a5 5 0 01-10 0V8a5 5 0 015-5zM12 7v3.500"/>',
+  car: '<path d="M3.500 16v-3.500l2-1L8 7.500h7l3.500 4 2 1V16z"/><circle cx="7.500" cy="16.500" r="1.900"/><circle cx="16.500" cy="16.500" r="1.900"/>',
+  exit: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9.500"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>',
+  crown: '<path d="M4 18h16M4.500 15L3.500 7l5 3.500L12 5l3.500 5.500 5-3.500-1 8z"/>',
+  warning: '<path d="M12 4l9 16H3zM12 10v4.500M12 17.300v.2"/>',
+  arrow: '<path d="M4 5l16 7-16 7 4-7z" fill="currentColor" stroke="none"/>',
+  left: '<path d="M15 5l-7 7 7 7" stroke-width="2.800"/>',
+  right: '<path d="M9 5l7 7-7 7" stroke-width="2.800"/>',
+  drift: '<path d="M4 20c0-6 3-9 8-9h7M15 6.500l4.500 4.500L15 15.500M9 20c0-3 1-4.500 3.500-4.500"/>',
+  phone: '<path d="M7 2.500h10v19H7zM10.500 18.500h3"/>',
+  crate: '<path d="M4 7.500L12 3l8 4.500v9L12 21l-8-4.500zM4 7.500l8 4.500 8-4.500M12 12v9"/>',
+  turbo: '<path d="M4 5l7 7-7 7M12 5l7 7-7 7" stroke-width="2.800"/>',
+  triple_turbo: '<path d="M2.500 6l5.500 6-5.500 6M9 6l5.500 6L9 18M15.500 6l5.500 6-5.500 6" stroke-width="2.600"/>',
+  shield: '<path d="M12 3l7.500 2.800v5.700c0 4.700-3 8-7.500 9.700-4.500-1.700-7.500-5-7.500-9.700V5.800z"/><path d="M8.500 11.800l2.500 2.500 4.500-4.800"/>',
+  star: '<path d="M12 3l2.700 5.900 6.300.8-4.600 4.400 1.200 6.400L12 17.300l-5.600 3.200 1.200-6.400L3 9.700l6.300-.8z"/>',
+  rocket: '<path d="M20.500 3.500c-6-.5-10.500 2.500-13 8.500l4.500 4.500c6-2.500 9-7 8.500-13z"/><circle cx="14.700" cy="9.300" r="1.700"/><path d="M8.500 10.500L4.500 11 3 14.500l4-.5M13.500 15.500l-.5 4L9.500 21l.5-4M5.500 16l-2.500 5 5-2.500"/>',
+  oil_mine: '<path d="M12 3c3.800 5 6 8 6 11.200A6 6 0 0112 20.500a6 6 0 01-6-6.300C6 11 8.200 8 12 3z"/><path d="M9.200 14.500c.2 1.600 1.200 2.600 2.800 2.800"/>',
+  emp: '<path d="M13.500 2.500L5 13.500h6l-1 8 8.500-11.500h-6z"/>',
+  apex_strike: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3.500"/><path d="M12 1.500v5M12 17.500v5M1.500 12h5M17.500 12h5"/>',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function icon(name: IconName): string {
+  return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">${PATHS[name]}</svg>`;
+}
+
+export const muteLabel = (muted: boolean) => `${icon(muted ? 'mute' : 'sound')}Âm thanh: ${muted ? 'Tắt' : 'Bật'}`;
+export const qualityLabel = (quality: 'high' | 'smooth') => `${icon('sliders')}Đồ họa: ${quality === 'high' ? 'Cao' : 'Mượt'}`;
+
+/** Player names come from other people over the network, so never trust them as markup. */
+export function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}

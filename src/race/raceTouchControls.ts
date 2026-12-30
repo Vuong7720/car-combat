@@ -1,3 +1,4 @@
+import { icon } from '../ui/icons';
 import { RACE_ITEMS } from './raceConstants';
 import { RaceItemId } from './raceTypes';
 
@@ -25,18 +26,18 @@ export function createRaceTouchControls(container: HTMLElement): RaceTouchContro
   layer.className = 'race-touch-layer';
   layer.innerHTML = `
     <div class="race-touch-left pointer-auto">
-      <button id="rt-left" class="race-touch-steer" aria-label="Rẽ trái">◀</button>
-      <button id="rt-right" class="race-touch-steer" aria-label="Rẽ phải">▶</button>
+      <button id="rt-left" class="race-touch-steer" aria-label="Rẽ trái">${icon('left')}</button>
+      <button id="rt-right" class="race-touch-steer" aria-label="Rẽ phải">${icon('right')}</button>
     </div>
 
     <div class="race-touch-right pointer-auto">
       <button id="rt-item" class="race-touch-action item-btn" aria-label="Dùng đạo cụ">
-        <span id="rt-item-icon" class="rt-icon">✦</span>
-        <span id="rt-item-sub" class="rt-sub">ĐẠO CỤ</span>
+        <span id="rt-item-icon" class="rt-icon">${icon('crate')}</span>
+        <span id="rt-item-sub" class="rt-sub">Đạo cụ</span>
       </button>
       <button id="rt-drift" class="race-touch-action drift-btn" aria-label="Drift">
-        <span class="rt-icon">🔥</span>
-        <span class="rt-sub">DRIFT</span>
+        <span class="rt-icon">${icon('drift')}</span>
+        <span class="rt-sub">Drift</span>
       </button>
     </div>
   `;
@@ -93,13 +94,13 @@ export function createRaceTouchControls(container: HTMLElement): RaceTouchContro
   const updateItemVisual = (item: RaceItemId | null, charges: number, driftTier: number) => {
     if (item) {
       const meta = RACE_ITEMS[item];
-      itemIconEl.textContent = meta.icon;
+      itemIconEl.innerHTML = icon(meta.id);
       itemSubEl.textContent = charges > 1 ? `x${charges}` : meta.shortName;
       btnItem.style.borderColor = meta.color;
       btnItem.classList.add('ready');
     } else {
-      itemIconEl.textContent = '✦';
-      itemSubEl.textContent = 'ĐẠO CỤ';
+      itemIconEl.innerHTML = icon('crate');
+      itemSubEl.textContent = 'Đạo cụ';
       btnItem.style.borderColor = '';
       btnItem.classList.remove('ready');
     }

@@ -1,18 +1,13 @@
 import * as THREE from 'three';
 import { createDuskSkyMaterial } from '../race/shaders/duskShaders';
 import { createNightSkyMaterial } from '../race/shaders/nightShaders';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { isTouchDevice } from '../utils/mobile';
 
 export type GraphicsQuality = 'high' | 'smooth';
 
 /** Reflection map rendered from the track's own sky, so paint and wet asphalt mirror the right scene. */
-function createSkyReflections(renderer: THREE.WebGLRenderer, mode: 'race_sunset' | 'race_neon'): THREE.Texture {
-  const night = mode === 'race_neon';
+function createSkyReflections(renderer: THREE.WebGLRenderer, mode: 'dusk' | 'night'): THREE.Texture {
+  const night = mode === 'night';
   const scene = new THREE.Scene();
   const skyMat = night ? createNightSkyMaterial() : createDuskSkyMaterial();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), skyMat);
@@ -44,7 +39,6 @@ export interface SceneGraphics {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  composer: EffectComposer;
   sunLight: THREE.DirectionalLight;
   renderFrame: () => void;
   updateShadowTarget: (x: number, z: number) => void;
@@ -57,8 +51,6 @@ export interface SceneGraphics {
 export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   const isMobile = isTouchDevice();
   let quality: GraphicsQuality = 'high';
-  // On mobile, bypass heavy HalfFloat EffectComposer/Bloom and render directly with native hardware MSAA!
-  let useComposer = !isMobile;
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -77,28 +69,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
 
   let envMode: SceneEnvironmentMode = 'battle';
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#091122');
-  scene.fog = new THREE.FogExp2('#101c33', 0.00135);
-
-  let battleHdrBg: THREE.Texture | null = null;
-  let dayReflections: THREE.Texture | null = null;
-  const skyReflections: Partial<Record<SceneEnvironmentMode, THREE.Texture>> = {};
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-  new RGBELoader().load('/assets/hdr/sunset_stadium.hdr', (hdrTex) => {
-    hdrTex.mapping = THREE.EquirectangularReflectionMapping;
-    const envRT = pmrem.fromEquirectangular(hdrTex);
-    dayReflections = envRT.texture;
-    battleHdrBg = hdrTex;
-    pmrem.dispose();
-    // The HDR can finish loading after a race has started
-    if (envMode !== 'battle') return;
-    scene.environment = dayReflections;
-    scene.environmentIntensity = 0.72;
-    scene.background = hdrTex;
-    scene.backgroundBlurriness = 0.06;
-    scene.backgroundIntensity = 0.68;
-  });
+  const skyReflections: { dusk?: THREE.Texture; night?: THREE.Texture } = {};
 
   const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.5, 650);
   camera.position.set(0, 26, 34);
@@ -133,35 +104,15 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   centerSpot.position.set(0, 12, 2);
   scene.add(centerSpot);
 
-  // Multisampled WebGL2 render target keeps edges razor-sharp through post-processing
-  const isWebGL2 = renderer.capabilities.isWebGL2;
-  const pr = renderer.getPixelRatio();
-  const renderTarget = new THREE.WebGLRenderTarget(
-    Math.max(1, Math.floor(window.innerWidth * pr)),
-    Math.max(1, Math.floor(window.innerHeight * pr)),
-    {
-      type: THREE.HalfFloatType,
-      samples: isWebGL2 ? 4 : 0,
-    }
-  );
-  const composer = new EffectComposer(renderer, renderTarget);
-  composer.addPass(new RenderPass(scene, camera));
-
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.18,
-    0.32,
-    1.05
-  );
-  composer.addPass(bloomPass);
-  composer.addPass(new OutputPass());
-
   const setEnvironmentMode = (nextMode: SceneEnvironmentMode) => {
     envMode = nextMode;
-    scene.environment =
-      nextMode === 'battle' ? dayReflections : (skyReflections[nextMode] ??= createSkyReflections(renderer, nextMode));
-    rimLight.intensity = nextMode === 'race_neon' ? 1.1 : 0.75;
-    rimLight.color.set(nextMode === 'race_neon' ? '#ffb070' : '#7dd3fc');
+    const sky = nextMode === 'race_neon' ? 'night' : 'dusk';
+    scene.environment = skyReflections[sky] ??= createSkyReflections(renderer, sky);
+    rimLight.intensity = nextMode === 'race_sunset' ? 0.75 : 1.1;
+    rimLight.color.set(nextMode === 'race_neon' ? '#ffb070' : nextMode === 'battle' ? '#ffe9cf' : '#7dd3fc');
+    // In the arena this is the floodlights filling in from the camera side
+    if (nextMode === 'battle') rimLight.position.set(35, 48, 70);
+    else rimLight.position.set(-55, 30, -48);
     if (nextMode === 'race_sunset') {
       camera.far = 2600;
       camera.fov = 57;
@@ -174,7 +125,6 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
       hemiLight.groundColor.set('#6b523c');
       hemiLight.intensity = 0.7;
       scene.environmentIntensity = 0.7;
-      useComposer = false;
       const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
       renderer.setSize(window.innerWidth, window.innerHeight);
@@ -190,23 +140,21 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
       hemiLight.groundColor.set('#2a2018');
       hemiLight.intensity = 1.25;
       scene.environmentIntensity = 1.25;
-      useComposer = false;
       const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
       renderer.setSize(window.innerWidth, window.innerHeight);
     } else {
-      camera.far = 650;
+      camera.far = 1400;
       camera.fov = 46;
       camera.updateProjectionMatrix();
-      scene.fog = new THREE.FogExp2('#101c33', 0.00135);
-      scene.background = battleHdrBg ?? new THREE.Color('#091122');
-      sunLight.color.set('#ffebd2');
-      sunLight.intensity = 2.25;
-      hemiLight.color.set('#ffe5c2');
-      hemiLight.groundColor.set('#121e33');
-      hemiLight.intensity = 0.42;
-      scene.environmentIntensity = 0.72;
-      useComposer = !isMobile && quality === 'high';
+      scene.fog = new THREE.FogExp2('#d9a88e', 0.0009);
+      scene.background = new THREE.Color('#e8b594');
+      sunLight.color.set('#ffc68c');
+      sunLight.intensity = 3.3;
+      hemiLight.color.set('#b9c8e8');
+      hemiLight.groundColor.set('#6b523c');
+      hemiLight.intensity = 0.75;
+      scene.environmentIntensity = 0.75;
       applyResolution();
     }
   };
@@ -218,7 +166,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     } else if (envMode === 'race_neon') {
       sunLight.position.set(x + 65, 70, z - 90);
     } else {
-      sunLight.position.set(x + 55, 62, z + 42);
+      sunLight.position.set(x - 58, 58, z - 74);
     }
     sunLight.target.updateMatrixWorld();
   };
@@ -232,25 +180,15 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
-    if (useComposer) {
-      composer.setSize(w, h);
-      const bloomScale = quality === 'high' ? 1.0 : 0.5;
-      bloomPass.resolution.set(w * bloomScale, h * bloomScale);
-    }
   };
 
   const setQuality = (next: GraphicsQuality) => {
     quality = next;
-    useComposer = envMode === 'battle' && !isMobile && quality === 'high';
     applyResolution();
   };
 
   const renderFrame = () => {
-    if (useComposer) {
-      composer.render();
-    } else {
-      renderer.render(scene, camera);
-    }
+    renderer.render(scene, camera);
   };
 
   const resize = () => {
@@ -263,7 +201,6 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     renderer,
     scene,
     camera,
-    composer,
     sunLight,
     renderFrame,
     updateShadowTarget,

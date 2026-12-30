@@ -221,21 +221,21 @@ function createChevronTexture(): THREE.CanvasTexture {
   canvas.width = 128;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = '#17181c';
   ctx.fillRect(0, 0, 128, 128);
 
-  ctx.strokeStyle = '#ffbe0b';
-  ctx.lineWidth = 20;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#ece7dc';
+  ctx.lineWidth = 24;
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
   ctx.beginPath();
   ctx.moveTo(40, 22);
   ctx.lineTo(88, 64);
   ctx.lineTo(40, 106);
   ctx.stroke();
 
-  ctx.strokeStyle = '#ff3b5c';
-  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#8f8b83';
+  ctx.lineWidth = 4;
   ctx.strokeRect(4, 4, 120, 120);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -838,9 +838,9 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   const chevronTex = createChevronTexture();
   const chevronMat = new THREE.MeshStandardMaterial({
     map: chevronTex,
-    emissive: '#ff9f1c',
+    emissive: '#ffd9a6',
     emissiveMap: chevronTex,
-    emissiveIntensity: 0.72,
+    emissiveIntensity: 0.35,
     roughness: 0.4,
   });
   const signGeo = new THREE.BoxGeometry(3.4, 2.9, 0.28);

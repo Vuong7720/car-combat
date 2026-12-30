@@ -577,7 +577,7 @@ window.addEventListener('mouseup', (e) => {
 const camLook = new THREE.Vector3(0, 0, 0);
 
 // Preload all real .glb 3D vehicles before showing Start Menu
-uiRoot.innerHTML = `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b1120;color:#38bdf8;font-family:Fredoka,sans-serif;font-size:1.5rem;letter-spacing:2px;">ĐANG TẢI MÔ HÌNH 3D...</div>`;
+uiRoot.innerHTML = `<div class="loading-screen">Đang tải xe…</div>`;
 preloadVehicleModels().then(() => {
   showMenu();
 });
@@ -598,8 +598,8 @@ function animate(now: number) {
       previewRig.root.rotation.y = menuElapsed * 0.65;
       previewRig.updateVisuals(dt, menuElapsed, 10, 0, false, 0);
     }
-    gfx.camera.position.lerp(new THREE.Vector3(0, 5.4, 12.2), dt * 4);
-    camLook.lerp(new THREE.Vector3(0, 1.15, 0), dt * 4);
+    gfx.camera.position.lerp(new THREE.Vector3(0, 3.1, 13.2), dt * 4);
+    camLook.lerp(new THREE.Vector3(0, 0.55, 0), dt * 4);
     gfx.camera.lookAt(camLook);
     gfx.updateShadowTarget(0, 0);
   } else if (mode === 'playing' && hud) {

@@ -72,14 +72,14 @@ export class RaceItemSystem {
     this.boxMat = createItemBoxMaterial();
     this.shieldMat = createHexShieldMaterial();
     this.oilMat = createOilSlickMaterial();
-    this.coreMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+    this.coreMat = new THREE.MeshBasicMaterial({ color: '#ffc977', toneMapped: false });
 
     this.spawnItemBoxes();
   }
 
   private spawnItemBoxes() {
-    const cubeGeo = new THREE.BoxGeometry(2.7, 2.7, 2.7);
-    const coreGeo = new THREE.OctahedronGeometry(0.95, 0);
+    const cubeGeo = new THREE.BoxGeometry(2.4, 2.4, 2.4);
+    const coreGeo = new THREE.OctahedronGeometry(0.62, 0);
     const lanes = [-0.62, -0.21, 0.21, 0.62];
 
     for (const rowT of this.track.itemBoxRowsT) {
@@ -176,7 +176,7 @@ export class RaceItemSystem {
         if (dx * dx + dz * dz < 11.5 && Math.abs(dy) < 3.6) {
           box.respawnTimer = 4.0;
           box.mesh.visible = false;
-          cb.onExplosionFx(box.pos.x, box.pos.y, box.pos.z, '#00f5d4', 0.8);
+          cb.onExplosionFx(box.pos.x, box.pos.y, box.pos.z, '#ffcf8a', 0.8);
 
           if (!car.heldItem && car.rouletteTimer <= 0) {
             car.rouletteTimer = 1.15;
@@ -374,7 +374,7 @@ export class RaceItemSystem {
         car.starTimer = 6.5;
         car.shrinkTimer = 0;
         car.spinTimer = 0;
-        if (car.isPlayer) cb.onBanner('⭐ SIÊU SAO VÔ ĐỊCH!', '#fde047');
+        if (car.isPlayer) cb.onBanner('Siêu Sao Vô Địch!', '#ffe39a');
         break;
       }
       case 'oil_mine': {
@@ -407,11 +407,11 @@ export class RaceItemSystem {
       case 'apex_strike': {
         const leader = allCars.find((c) => c.rank === 1 && c.id !== car.id) ?? null;
         this.spawnProjectile('apex_strike', car, leader);
-        cb.onBanner(`☄️ ${car.name} PHÓNG APEX STRIKE SĂN TOP 1!`, '#38bdf8');
+        cb.onBanner(`${car.name} phóng Apex Strike vào xe dẫn đầu!`, '#38bdf8');
         break;
       }
       case 'emp': {
-        cb.onBanner(`🌩️ ${car.name} TRIỆU HỒI BÃO SÉT EMP!`, '#38bdf8');
+        cb.onBanner(`${car.name} gọi bão sét EMP!`, '#38bdf8');
         for (const victim of allCars) {
           if (victim.id === car.id) continue;
           if (victim.rank < car.rank) {

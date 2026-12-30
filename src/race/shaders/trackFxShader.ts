@@ -1,15 +1,9 @@
 import * as THREE from 'three';
 
-/**
- * Animated neon chevron boost pad shader (triggers Bloom on PC High).
- */
+/** Boost pad: chevrons set into the asphalt, with a warm light running through them towards the exit. */
 export function createBoostPadMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uColorA: { value: new THREE.Color('#00f5d4') },
-      uColorB: { value: new THREE.Color('#ffbe0b') },
-    },
+    uniforms: { uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() {
@@ -19,26 +13,22 @@ export function createBoostPadMaterial(): THREE.ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      uniform vec3 uColorA;
-      uniform vec3 uColorB;
       varying vec2 vUv;
 
       void main() {
-        // Chevron arrow pattern scrolling forward along vUv.y
         float cx = abs(vUv.x - 0.5) * 2.0;
-        float scroll = fract(vUv.y * 3.5 - uTime * 2.4 + cx * 0.65);
-        float arrow = smoothstep(0.18, 0.30, scroll) * (1.0 - smoothstep(0.55, 0.72, scroll));
+        float v = vUv.y + cx * 0.16;
+        float band = fract(v * 4.0);
+        float w = fwidth(v * 4.0);
+        float chevron = smoothstep(0.30 - w, 0.30 + w, band) * (1.0 - smoothstep(0.72 - w, 0.72 + w, band));
+        // One soft pulse travels the length of the pad
+        float run = fract(v * 0.8 - uTime * 0.85);
+        float pulse = smoothstep(0.0, 0.75, run) * (1.0 - smoothstep(0.75, 1.0, run));
+        float edge = (1.0 - smoothstep(0.90, 0.96, cx)) * smoothstep(0.0, 0.05, vUv.y) * (1.0 - smoothstep(0.94, 1.0, vUv.y));
 
-        // Glowing border frame
-        float borderX = smoothstep(0.84, 0.96, cx);
-        float borderY = smoothstep(0.90, 0.98, abs(vUv.y - 0.5) * 2.0);
-        float border = max(borderX, borderY);
-
-        vec3 baseBg = vec3(0.04, 0.10, 0.20);
-        vec3 chevronCol = mix(uColorA, uColorB, 0.5 + 0.5 * sin(uTime * 5.0 - vUv.y * 8.0));
-        vec3 col = baseBg + chevronCol * arrow * 1.55 + uColorA * border * 1.25;
-
-        gl_FragColor = vec4(col, 0.96);
+        vec3 col = mix(vec3(0.74, 0.44, 0.15), vec3(1.0, 0.83, 0.52), pulse);
+        vec3 bed = vec3(0.09, 0.085, 0.09);
+        gl_FragColor = vec4(mix(bed, col, chevron), edge * mix(0.45, 0.72 + 0.28 * pulse, chevron));
       }
     `,
     transparent: true,
@@ -46,54 +36,20 @@ export function createBoostPadMaterial(): THREE.ShaderMaterial {
   });
 }
 
-/**
- * Flowing neon energy strip for tunnel arches and bridge accent rails.
- */
-export function createNeonStripMaterial(colorA = '#38bdf8', colorB = '#ff7b00'): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uColorA: { value: new THREE.Color(colorA) },
-      uColorB: { value: new THREE.Color(colorB) },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform vec3 uColorA;
-      uniform vec3 uColorB;
-      varying vec2 vUv;
-
-      void main() {
-        float pulse = 0.5 + 0.5 * sin(vUv.x * 16.0 - uTime * 5.5);
-        vec3 col = mix(uColorA, uColorB, pulse) * (1.0 + 0.45 * pulse);
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-  });
-}
-
-/**
- * Iridescent crystal Item Box shader with Fresnel rim and shifting rainbow sheen.
- */
+/** Item box: smoked glass held in a thin warm-lit frame. */
 export function createItemBoxMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-    },
+    uniforms: { uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
       varying vec3 vViewDir;
+      varying vec3 vWn;
       varying vec2 vUv;
       void main() {
         vUv = uv;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vNormal = normalize(normalMatrix * normal);
+        vWn = normalize(mat3(modelMatrix) * normal);
         vViewDir = normalize(-mvPos.xyz);
         gl_Position = projectionMatrix * mvPos;
       }
@@ -102,23 +58,24 @@ export function createItemBoxMaterial(): THREE.ShaderMaterial {
       uniform float uTime;
       varying vec3 vNormal;
       varying vec3 vViewDir;
+      varying vec3 vWn;
       varying vec2 vUv;
 
-      vec3 rainbow(float t) {
-        return 0.55 + 0.45 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)));
-      }
-
       void main() {
-        float fresnel = pow(1.0 - max(dot(vNormal, vViewDir), 0.0), 2.2);
-        vec2 edge = abs(vUv - 0.5) * 2.0;
-        float frame = smoothstep(0.76, 0.94, max(edge.x, edge.y));
-        float diag = smoothstep(0.92, 0.98, abs(sin((vUv.x + vUv.y) * 9.0 - uTime * 3.0)));
+        float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDir))), 2.5);
+        vec2 e = abs(vUv - 0.5) * 2.0;
+        float m = max(e.x, e.y);
+        float w = fwidth(m) * 1.2;
+        float frame = smoothstep(0.90 - w, 0.90 + w, m);
+        float halo = smoothstep(0.35, 0.90, m) * (1.0 - frame);
+        // Slow highlight sliding across the glass
+        float sheen = smoothstep(0.06, 0.0, abs(fract((vUv.x + vUv.y) * 0.5 - uTime * 0.18) - 0.5)) * 0.22;
 
-        vec3 irid = rainbow(uTime * 0.32 + fresnel * 0.75 + vUv.y * 0.35);
-        vec3 col = irid * (0.65 + fresnel * 1.15) + vec3(1.0, 0.95, 0.8) * (frame * 0.85 + diag * 0.25);
-        float alpha = clamp(0.52 + fresnel * 0.42 + frame * 0.35, 0.0, 0.96);
-
-        gl_FragColor = vec4(col, alpha);
+        vec3 glass = mix(vec3(0.10, 0.12, 0.15), vec3(0.62, 0.70, 0.78), fresnel * 0.7 + sheen);
+        glass += vec3(1.0, 0.62, 0.26) * halo * halo * 0.30;
+        vec3 rail = vec3(1.0, 0.80, 0.50) * (0.80 + 0.20 * vWn.y);
+        float alpha = mix(0.17 + fresnel * 0.45 + sheen + halo * 0.22, 1.0, frame);
+        gl_FragColor = vec4(mix(glass, rail, frame), alpha);
       }
     `,
     transparent: true,
@@ -134,7 +91,7 @@ export function createHexShieldMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uColor: { value: new THREE.Color('#00f5d4') },
+      uColor: { value: new THREE.Color('#8fd8e8') },
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
@@ -160,7 +117,7 @@ export function createHexShieldMaterial(): THREE.ShaderMaterial {
         float rings = 0.5 + 0.5 * sin(vLocalPos.y * 14.0 - uTime * 7.0);
         float grid = abs(sin(vLocalPos.x * 12.0)) * abs(sin(vLocalPos.z * 12.0));
         float hexLine = smoothstep(0.65, 0.95, grid) * 0.45 + rings * 0.25;
-        vec3 col = uColor * (0.9 + fresnel * 1.4 + hexLine);
+        vec3 col = uColor * (0.55 + fresnel * 0.9 + hexLine * 0.6);
         float alpha = clamp(0.18 + fresnel * 0.65 + hexLine * 0.25, 0.0, 0.88);
         gl_FragColor = vec4(col, alpha);
       }
@@ -173,7 +130,7 @@ export function createHexShieldMaterial(): THREE.ShaderMaterial {
 }
 
 /**
- * Swirling plasma oil mine shader for ground hazard traps.
+ * Oil puddle with a faint sheen, dropped as a trap.
  */
 export function createOilSlickMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -201,12 +158,12 @@ export function createOilSlickMaterial(): THREE.ShaderMaterial {
         float core = smoothstep(0.95, 0.25, r);
         float rim = smoothstep(0.72, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r));
 
-        vec3 darkOil = vec3(0.10, 0.03, 0.18);
-        vec3 neonPurple = vec3(0.76, 0.22, 1.0);
-        vec3 neonGold = vec3(1.0, 0.78, 0.15);
+        vec3 darkOil = vec3(0.035, 0.03, 0.045);
+        vec3 neonPurple = vec3(0.34, 0.24, 0.52);
+        vec3 neonGold = vec3(0.80, 0.56, 0.26);
 
         vec3 col = mix(darkOil, neonPurple, (0.5 + 0.5 * swirl) * core * 0.85);
-        col += neonGold * rim * 1.4;
+        col += neonGold * rim * 0.7;
         float alpha = smoothstep(1.0, 0.78, r) * 0.92;
 
         gl_FragColor = vec4(col, alpha);

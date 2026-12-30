@@ -21,7 +21,7 @@ export interface RaceEnvironmentVisuals {
 
 const rgb = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 
-function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const flat = parts.map((p) => {
     const g = p.index ? p.toNonIndexed() : p;
     g.deleteAttribute('uv');
@@ -112,7 +112,7 @@ function foliageBlob(
 }
 
 /** Mediterranean umbrella pine. */
-function buildUmbrellaPine(): THREE.BufferGeometry {
+export function buildUmbrellaPine(): THREE.BufferGeometry {
   const bark = [rgb(0.25, 0.185, 0.145), rgb(0.35, 0.265, 0.205)] as const;
   const under = rgb(0.075, 0.12, 0.055);
   const over = rgb(0.225, 0.315, 0.12);
@@ -126,7 +126,7 @@ function buildUmbrellaPine(): THREE.BufferGeometry {
   ]);
 }
 
-function buildCypress(): THREE.BufferGeometry {
+export function buildCypress(): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(1, 1, 1, 11, 12);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -143,7 +143,7 @@ function buildCypress(): THREE.BufferGeometry {
   ]);
 }
 
-function buildGrassClump(): THREE.BufferGeometry {
+export function buildGrassClump(): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
   for (let b = 0; b < 13; b++) {

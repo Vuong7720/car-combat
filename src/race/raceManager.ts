@@ -293,7 +293,7 @@ export class RaceManager {
         countdownText = 'GO!';
         this.trackVisuals.setStartLights(5, true);
         this.audio.playCountdownBeep(true);
-        hud.showBanner('🏁 XUẤT PHÁT!', '#00f5d4', 1.4);
+        hud.showBanner('Xuất phát!', '#ffb238', 1.4);
       }
     } else {
       this.raceElapsed += dt;
@@ -368,7 +368,7 @@ export class RaceManager {
           const isFinal = newLap === RACE_CONFIG.TOTAL_LAPS;
           this.audio.playLapFanfare(isFinal);
           hud.showBanner(
-            isFinal ? '🔥 VÒNG CUỐI CÙNG — FINAL LAP!' : `🏁 VÒNG ${newLap} / ${RACE_CONFIG.TOTAL_LAPS}`,
+            isFinal ? 'Vòng cuối cùng!' : `Vòng ${newLap} / ${RACE_CONFIG.TOTAL_LAPS}`,
             isFinal ? '#ff3b5c' : '#ffe066',
             2.4
           );
@@ -380,7 +380,7 @@ export class RaceManager {
           this.finishDelayTimer = 2.6;
           this.audio.playVictoryFanfare();
           hud.showBanner(
-            car.rank === 1 ? '🏆 VỀ ĐÍCH HẠNG NHẤT!' : `🏁 VỀ ĐÍCH HẠNG #${car.rank}!`,
+            car.rank === 1 ? 'Về nhất!' : `Về đích, hạng ${car.rank}`,
             '#fde047',
             2.8
           );
@@ -397,7 +397,7 @@ export class RaceManager {
         if (car.isPlayer) {
           this.audio.playItemLocked();
           const meta = RACE_ITEMS[item];
-          hud.showBanner(`${meta.icon} ${meta.name.toUpperCase()}`, meta.color, 1.5);
+          hud.showBanner(meta.name, meta.color, 1.5);
         }
       },
       onItemUsed: (car, item) => {
@@ -420,12 +420,12 @@ export class RaceManager {
         if (victim.isPlayer) {
           if (blocked) {
             this.audio.playBankSuccess();
-            hud.showBanner('🛡️ KHIÊN ĐÃ CHẶN ĐÒN!', '#00f5d4', 1.4);
+            hud.showBanner('Khiên đã chặn đòn', '#7ed3b2', 1.4);
           } else {
             this.audio.playExplosion();
             this.screenShake = Math.max(this.screenShake, 0.72);
             const meta = RACE_ITEMS[item];
-            hud.showBanner(`💥 TRÚNG ${meta.name.toUpperCase()}!`, '#ff3b5c', 1.5);
+            hud.showBanner(`Trúng ${meta.name}!`, '#ff8a78', 1.5);
           }
         }
       },

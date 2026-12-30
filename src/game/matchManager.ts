@@ -413,7 +413,7 @@ export class MatchManager {
         const baseWeaponOpt = UPGRADE_OPTIONS.find((u) => u.id === 'weapon_up')!;
         const weaponEvoCard: UpgradeOption = {
           ...baseWeaponOpt,
-          badge: `★ TIẾN HÓA VŨ KHÍ CẤP ${nextLv}`,
+          badge: `Tiến hóa vũ khí cấp ${nextLv}`,
           title: car.spec.tierNames[nextLv - 1],
           desc: car.spec.tierDescs[nextLv - 1],
           color: '#ffe066',

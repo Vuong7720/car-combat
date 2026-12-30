@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { ARENA, BOUNTY, POWERUP_INFO, UpgradeOption } from '../config/constants';
+import { ARENA, BOUNTY, OVERDRIVE, POWERUP_INFO, UpgradeOption } from '../config/constants';
 import { ActiveExtractionZone } from '../game/powerups';
 import { CarEntity, KillFeedItem } from '../game/types';
+import { escapeHtml, icon, muteLabel, qualityLabel } from './icons';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
 export interface HUDController {
@@ -41,102 +42,99 @@ export function createHUD(
   root.innerHTML = `
     <div id="hud-indicators" class="offscreen-indicators"></div>
 
-    <div class="chibi-panel hud-top-center">
+    <div class="panel hud-top-center">
       <div class="hud-metric">
         <div class="hud-metric-label">Hạng</div>
-        <div id="hud-rank" class="hud-metric-val">#1 / 8</div>
+        <div id="hud-rank" class="hud-metric-val">1/8</div>
       </div>
-      <div class="hud-divider"></div>
       <div id="hud-timer" class="hud-timer">03:00</div>
-      <div class="hud-divider"></div>
       <div class="hud-metric">
         <div class="hud-metric-label">Điểm</div>
         <div id="hud-score" class="hud-metric-val">0</div>
       </div>
-      <div class="hud-divider"></div>
       <div class="hud-metric">
-        <div class="hud-metric-label">Lõi Đang Ôm</div>
-        <div id="hud-cores" class="hud-metric-val" style="color: #00f5d4;">0 / 5</div>
+        <div class="hud-metric-label">Lõi đang ôm</div>
+        <div id="hud-cores" class="hud-metric-val">0/5</div>
       </div>
     </div>
 
     <div class="hud-top-right">
       <div class="hud-controls-row pointer-auto">
-        <button id="btn-pause" class="icon-btn pause-trigger-btn" aria-label="Menu & Tạm dừng">⏸ MENU</button>
+        <button id="btn-pause" class="icon-btn pause-trigger-btn" aria-label="Tạm dừng">${icon('pause')}</button>
       </div>
       <div id="hud-killfeed" class="kill-feed"></div>
     </div>
 
     <div id="hud-pause-overlay" class="pause-overlay pointer-auto" style="display: none;">
-      <div class="chibi-panel pause-card menu-modal-card">
-        <div class="pause-title">TẠM DỪNG</div>
-        <div class="pause-sub">APEX BOUNTY CIRCUIT</div>
+      <div class="panel pause-card menu-modal-card">
+        <div class="pause-title">Tạm dừng</div>
+        <div class="pause-sub">Đấu trường</div>
 
-        <button id="btn-pause-resume" class="chibi-btn play-btn pause-btn">▶ TIẾP TỤC</button>
+        <button id="btn-pause-resume" class="btn play-btn pause-btn">Tiếp tục</button>
 
-        <div class="settings-grid" style="margin: 10px 0;">
-          <button id="btn-mute" class="chibi-btn setting-pill">🔊 Âm thanh: BẬT</button>
-          <button id="btn-pause-quality" class="chibi-btn setting-pill">
-            ✨ Đồ họa: ${initialQuality === 'high' ? 'CAO' : 'MƯỢT'}
+        <div class="settings-grid">
+          <button id="btn-mute" class="btn setting-pill">${muteLabel(false)}</button>
+          <button id="btn-pause-quality" class="btn setting-pill">
+            ${qualityLabel(initialQuality)}
           </button>
           ${
             isTouch
-              ? '<button id="btn-fullscreen" class="chibi-btn setting-pill">⛶ Toàn màn hình</button>'
-              : '<button id="btn-autoaim" class="chibi-btn setting-pill">🎯 Auto-Aim: BẬT</button>'
+              ? `<button id="btn-fullscreen" class="btn setting-pill">${icon('fullscreen')}Toàn màn hình</button>`
+              : `<button id="btn-autoaim" class="btn setting-pill">${icon('target')}Tự ngắm: Bật</button>`
           }
           ${
             showInstallBtn
-              ? '<button id="btn-pause-install" class="chibi-btn setting-pill setting-pill-accent">📲 Tải App</button>'
+              ? `<button id="btn-pause-install" class="btn setting-pill">${icon('download')}Tải app</button>`
               : isTouch
               ? ''
-              : '<button id="btn-fullscreen" class="chibi-btn setting-pill">⛶ Toàn màn hình</button>'
+              : `<button id="btn-fullscreen" class="btn setting-pill">${icon('fullscreen')}Toàn màn hình</button>`
           }
         </div>
 
         <div class="pause-nav-row">
-          <button id="btn-pause-restart" class="chibi-btn secondary-btn pause-btn-sm">↻ CHƠI LẠI</button>
-          <button id="btn-pause-menu" class="chibi-btn secondary-btn pause-btn-sm">🚗 CHỌN XE</button>
+          <button id="btn-pause-restart" class="btn secondary-btn pause-btn-sm">${icon('restart')}Chơi lại</button>
+          <button id="btn-pause-menu" class="btn secondary-btn pause-btn-sm">${icon('car')}Chọn xe</button>
         </div>
 
-        <button id="btn-pause-exit" class="chibi-btn exit-btn pause-btn" style="margin-top: 8px;">
-          ✕ THOÁT GAME
+        <button id="btn-pause-exit" class="btn exit-btn pause-btn" style="margin-top: 8px;">
+          ${icon('exit')}Thoát game
         </button>
       </div>
     </div>
 
     <div id="hud-banner" class="center-banner" style="display: none;"></div>
 
-    <div id="hud-extract-bar" class="chibi-panel extract-progress-panel" style="display: none;">
-      <div id="hud-extract-label" class="extract-label">ĐANG CHUYỂN LÕI... GIỮ VỊ TRÍ!</div>
-      <div class="bar-track" style="height: 12px;">
+    <div id="hud-extract-bar" class="panel extract-progress-panel" style="display: none;">
+      <div id="hud-extract-label" class="extract-label">Đang nộp lõi, giữ vị trí</div>
+      <div class="bar-track">
         <div id="hud-extract-fill" class="bar-fill extract-fill" style="width: 0%"></div>
       </div>
     </div>
 
-    <div id="hud-respawn" class="chibi-panel respawn-banner" style="display: none;">
-      <div style="font-size: 0.9rem; color: #ff4d6d; font-weight: 800;">XE ĐÃ NỔ TUNG!</div>
-      <div id="hud-respawn-time" style="font-family: Fredoka, sans-serif; font-size: 2rem; color: #ffe066;">2.5s</div>
+    <div id="hud-respawn" class="panel respawn-banner" style="display: none;">
+      <div>Xe đã nổ. Hồi sinh sau</div>
+      <div id="hud-respawn-time" class="respawn-time">2.5s</div>
     </div>
 
     <div id="hud-upgrades" class="upgrade-bar pointer-auto" style="display: none;"></div>
 
-    <div class="chibi-panel hud-bottom-left">
-      <canvas id="hud-minimap" width="186" height="124" style="display: block; border-radius: 18px;"></canvas>
+    <div class="panel hud-bottom-left">
+      <canvas id="hud-minimap" width="186" height="124"></canvas>
     </div>
 
-    <div class="chibi-panel hud-bottom-right">
-      <div id="hud-overdrive-badge" class="overdrive-badge" style="display: none;">OVERDRIVE LANE +30% TỐC ĐỘ • 2x NITRO</div>
-      <div id="hud-powerup-badge" style="display: none; font-size: 0.78rem; font-weight: 900; color: #ffe066; text-align: center; background: rgba(255,59,92,0.35); border-radius: 8px; padding: 3px 8px;"></div>
+    <div class="panel hud-bottom-right">
+      <div id="hud-overdrive-badge" class="hud-badge" style="display: none;">Làn Overdrive: +30% tốc độ, nitro hồi ×2</div>
+      <div id="hud-powerup-badge" class="hud-badge" style="display: none;"></div>
       <div class="bar-wrap">
-        <div class="bar-header"><span>MÁU (HP)</span><span id="hud-hp-text">100 / 100</span></div>
+        <div class="bar-header"><span>Máu</span><span id="hud-hp-text">100 / 100</span></div>
         <div class="bar-track"><div id="hud-hp-fill" class="bar-fill hp-fill" style="width: 100%"></div></div>
       </div>
       <div class="bar-wrap bar-wrap-nitro">
-        <div class="bar-header"><span>NITRO (Space: Lao Đâm)</span><span id="hud-nitro-text">100%</span></div>
+        <div class="bar-header"><span>Nitro <kbd>Space</kbd></span><span id="hud-nitro-text">100%</span></div>
         <div class="bar-track"><div id="hud-nitro-fill" class="bar-fill nitro-fill" style="width: 100%"></div></div>
       </div>
       <div class="bar-wrap">
-        <div class="bar-header"><span id="hud-lvl-text">CẤP 1</span><span id="hud-xp-text">0 / 60 XP</span></div>
+        <div class="bar-header"><span id="hud-lvl-text">Cấp 1</span><span id="hud-xp-text">0 / 60 XP</span></div>
         <div class="bar-track"><div id="hud-xp-fill" class="bar-fill xp-fill" style="width: 0%"></div></div>
       </div>
     </div>
@@ -185,16 +183,16 @@ export function createHUD(
   btnPauseResume.addEventListener('click', onTogglePause);
   btnPauseQuality.addEventListener('click', () => {
     const next = onToggleQuality();
-    btnPauseQuality.textContent = `✨ Đồ họa: ${next === 'high' ? 'CAO' : 'MƯỢT'}`;
+    btnPauseQuality.innerHTML = qualityLabel(next);
   });
   btnPauseInstall?.addEventListener('click', async () => {
     const res = await triggerPWAInstall();
     if (res === 'installed') {
       btnPauseInstall.style.display = 'none';
     } else if (res === 'manual_ios') {
-      showAnnouncement('Safari: Bấm Chia sẻ (⬆️) → Thêm vào MH chính!', 3.8);
+      showAnnouncement('Safari: bấm Chia sẻ, rồi Thêm vào MH chính!', 3.8);
     } else if (res === 'manual_other') {
-      showAnnouncement('Chrome: Bấm Menu (⋮) → Cài đặt ứng dụng!', 3.8);
+      showAnnouncement('Chrome: bấm Menu (⋮), rồi Cài đặt ứng dụng!', 3.8);
     }
   });
   btnPauseRestart.addEventListener('click', onRestart);
@@ -203,7 +201,7 @@ export function createHUD(
 
   const setPaused = (paused: boolean) => {
     pauseOverlay.style.display = paused ? 'flex' : 'none';
-    btnPause.textContent = paused ? '▶' : '⏸ MENU';
+    btnPause.innerHTML = icon(paused ? 'play' : 'pause');
   };
 
   const minimap = root.querySelector('#hud-minimap') as HTMLCanvasElement;
@@ -235,13 +233,10 @@ export function createHUD(
     upgradesEl.innerHTML = options
       .map(
         (opt, i) => `
-        <div class="upgrade-card ${opt.id === 'weapon_up' ? 'upgrade-card-vip' : ''}" data-idx="${i}">
-          <div style="display: flex; align-items: center; margin-bottom: 5px;">
-            <span class="upgrade-key">${i + 1}</span>
-            <span style="font-size: 0.7rem; font-weight: 900; color: ${opt.color};">${opt.badge}</span>
-          </div>
-          <div style="font-family: Fredoka, sans-serif; font-size: 0.95rem; color: #fff;">${opt.title}</div>
-          <div style="font-size: 0.74rem; color: #cbd5e1; margin-top: 3px; line-height: 1.3;">${opt.desc}</div>
+        <div class="upgrade-card ${opt.id === 'weapon_up' ? 'upgrade-card-vip' : ''}" data-idx="${i}" style="--up:${opt.color}">
+          <div class="upgrade-head"><kbd>${i + 1}</kbd><span>${opt.badge}</span></div>
+          <div class="upgrade-title">${opt.title}</div>
+          <div class="upgrade-desc">${opt.desc}</div>
         </div>
       `
       )
@@ -273,6 +268,13 @@ export function createHUD(
         pick(options[0]);
       }
     }, 10000);
+  };
+
+  // Called every frame, so only touch the DOM when the label really changes
+  const setLabel = (el: HTMLElement, html: string) => {
+    if (el.dataset.label === html) return;
+    el.dataset.label = html;
+    el.innerHTML = html;
   };
 
   const projVec = new THREE.Vector3();
@@ -324,8 +326,8 @@ export function createHUD(
       const deg = Math.round(((angle * 180) / Math.PI) / 5) * 5;
 
       html += `
-        <div class="offscreen-tag" style="left:${ix}px;top:${iy}px;border-color:${t.color};color:${t.color};">
-          <span class="offscreen-arrow" style="transform:rotate(${deg}deg);">➤</span>
+        <div class="offscreen-tag" style="left:${ix}px;top:${iy}px;color:${t.color};">
+          <span class="offscreen-arrow" style="transform:rotate(${deg}deg);">${icon('arrow')}</span>
           <span>${t.label}</span>
         </div>
       `;
@@ -351,15 +353,15 @@ export function createHUD(
     // Rank, Score, Cores
     const sorted = [...allCars].sort((a, b) => b.score - a.score || b.kills - a.kills);
     const rank = sorted.findIndex((c) => c.id === player.id) + 1;
-    rankEl.textContent = `#${rank} / ${allCars.length}`;
+    rankEl.textContent = `${rank}/${allCars.length}`;
     scoreEl.textContent = String(player.score);
-    coresEl.textContent = `${player.cores} / ${BOUNTY.MAX_CORES}`;
+    coresEl.textContent = `${player.cores}/${BOUNTY.MAX_CORES}`;
     coresEl.style.color =
       player.cores >= BOUNTY.MOST_WANTED_MIN_CORES
-        ? '#ff4d6d'
+        ? '#ff8a78'
         : player.cores > 0
-        ? '#ffe066'
-        : '#00f5d4';
+        ? '#ffb238'
+        : '';
 
     // Overdrive Lane indicator
     overdriveBadgeEl.style.display = player.alive && player.onOverdriveLane ? 'block' : 'none';
@@ -369,7 +371,7 @@ export function createHUD(
       const pct = Math.min(100, (player.extractProgress / BOUNTY.EXTRACTION_HOLD_TIME) * 100);
       const rem = Math.max(0, BOUNTY.EXTRACTION_HOLD_TIME - player.extractProgress);
       extractPanelEl.style.display = 'block';
-      extractLabelEl.textContent = `ĐANG CHUYỂN ${player.cores} LÕI... ${rem.toFixed(1)}s — GIỮ VỊ TRÍ!`;
+      extractLabelEl.textContent = `Đang nộp ${player.cores} lõi, giữ vị trí ${rem.toFixed(1)}s`;
       extractFillEl.style.width = `${pct}%`;
     } else {
       extractPanelEl.style.display = 'none';
@@ -381,24 +383,24 @@ export function createHUD(
       arrowTargets.push({
         x: z.x,
         z: z.z,
-        label: `TRẠM ${z.label} (${Math.ceil(z.timeLeft)}s)`,
-        color: timeRemaining <= 30 ? '#ff9f1c' : '#00f5d4',
+        label: `Trạm ${z.label} ${Math.ceil(z.timeLeft)}s`,
+        color: timeRemaining <= 30 ? '#ffb238' : '#8fe0ea',
       });
     }
     if (crateAvailable) {
       arrowTargets.push({
         x: 0,
         z: 0,
-        label: 'THÙNG LÕI',
-        color: '#ffe066',
+        label: 'Thùng tiếp tế',
+        color: '#ffb238',
       });
     }
     if (mostWanted && !mostWanted.isPlayer && mostWanted.alive) {
       arrowTargets.push({
         x: mostWanted.x,
         z: mostWanted.z,
-        label: `TRUY NÃ (${mostWanted.cores} LÕI)`,
-        color: '#ff4d6d',
+        label: `Truy nã, ${mostWanted.cores} lõi`,
+        color: '#ff6250',
       });
     }
     renderOffscreenArrows(camera, arrowTargets);
@@ -412,9 +414,9 @@ export function createHUD(
 
     // Buttons inside Pause Menu
     if (btnAutoAim) {
-      btnAutoAim.textContent = autoAim ? '🎯 Auto-Aim: BẬT' : '🖱️ Ngắm Chuột';
+      setLabel(btnAutoAim, autoAim ? `${icon('target')}Tự ngắm: Bật` : `${icon('mouse')}Ngắm bằng chuột`);
     }
-    btnMute.textContent = muted ? '🔇 Âm thanh: TẮT' : '🔊 Âm thanh: BẬT';
+    setLabel(btnMute, muteLabel(muted));
 
     // Bars (hide fill completely when <= 0 so no residual pill sliver remains)
     const hpPct = player.hp <= 0 ? 0 : Math.max(0, (player.hp / player.maxHp) * 100);
@@ -427,7 +429,7 @@ export function createHUD(
     nitroFill.style.opacity = player.nitro <= 0 ? '0' : '1';
 
     const xpPct = Math.min(100, (player.xp / player.nextLevelXp) * 100);
-    lvlText.textContent = `CẤP ${player.level} (VK ${player.weaponLevel})`;
+    lvlText.textContent = `Cấp ${player.level}, vũ khí ${player.weaponLevel}`;
     xpText.textContent = `${Math.floor(player.xp)} / ${player.nextLevelXp} XP`;
     xpFill.style.width = `${xpPct}%`;
     xpFill.style.opacity = xpPct <= 0 ? '0' : '1';
@@ -458,7 +460,7 @@ export function createHUD(
     const maxFeed = isTouch ? 2 : 4;
     const killFeedHtml = killFeed
       .slice(0, maxFeed)
-      .map((item) => `<div class="kill-item" style="border-left: 3px solid ${item.color}">${item.text}</div>`)
+      .map((item) => `<div class="kill-item" style="border-color:${item.color}">${escapeHtml(item.text)}</div>`)
       .join('');
     if (killFeedHtml !== lastKillFeedHtml) {
       lastKillFeedHtml = killFeedHtml;
@@ -473,19 +475,25 @@ export function createHUD(
     mctx.clearRect(0, 0, mw, mh);
     mctx.save();
     mctx.beginPath();
-    mctx.roundRect(2, 2, mw - 4, mh - 4, 24);
+    mctx.roundRect(1, 1, mw - 2, mh - 2, 25);
     mctx.clip();
 
-    mctx.fillStyle = '#2d9344';
+    mctx.fillStyle = '#3a3b3f';
     mctx.fillRect(0, 0, mw, mh);
-
-    // Center line & circle
-    mctx.strokeStyle = 'rgba(255,255,255,0.3)';
-    mctx.lineWidth = 1.5;
+    // Dirt infield inside the asphalt Overdrive lane
+    mctx.fillStyle = '#6d5642';
     mctx.beginPath();
-    mctx.moveTo(mw / 2, 2);
-    mctx.lineTo(mw / 2, mh - 2);
-    mctx.stroke();
+    mctx.roundRect(
+      (0.5 - OVERDRIVE.INNER_HALF_W / ARENA.WIDTH) * mw,
+      (0.5 - OVERDRIVE.INNER_HALF_D / ARENA.DEPTH) * mh,
+      (OVERDRIVE.INNER_HALF_W * 2 * mw) / ARENA.WIDTH,
+      (OVERDRIVE.INNER_HALF_D * 2 * mh) / ARENA.DEPTH,
+      15
+    );
+    mctx.fill();
+
+    mctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    mctx.lineWidth = 1.5;
     mctx.beginPath();
     mctx.arc(mw / 2, mh / 2, 14, 0, Math.PI * 2);
     mctx.stroke();
@@ -496,8 +504,8 @@ export function createHUD(
     for (const z of extractionZones) {
       const ex = toMapX(z.x);
       const ey = toMapY(z.z);
-      mctx.fillStyle = timeRemaining <= 30 ? 'rgba(255, 159, 28, 0.35)' : 'rgba(0, 245, 212, 0.35)';
-      mctx.strokeStyle = timeRemaining <= 30 ? '#ff9f1c' : '#00f5d4';
+      mctx.fillStyle = timeRemaining <= 30 ? 'rgba(255, 178, 56, 0.3)' : 'rgba(143, 224, 234, 0.3)';
+      mctx.strokeStyle = timeRemaining <= 30 ? '#ffb238' : '#8fe0ea';
       mctx.lineWidth = 2;
       mctx.beginPath();
       mctx.arc(ex, ey, 9.5, 0, Math.PI * 2);
@@ -506,7 +514,7 @@ export function createHUD(
     }
 
     if (crateAvailable) {
-      mctx.fillStyle = '#ffe066';
+      mctx.fillStyle = '#ffb238';
       mctx.fillRect(mw / 2 - 4, mh / 2 - 4, 8, 8);
     }
 
@@ -517,21 +525,16 @@ export function createHUD(
       const isMW = mostWanted?.id === c.id;
       mctx.beginPath();
       mctx.arc(mx, my, c.isPlayer ? 4.8 : isMW ? 4.6 : 3.4, 0, Math.PI * 2);
-      mctx.fillStyle = c.isPlayer ? '#ffe066' : isMW ? '#ff4d6d' : c.color;
+      mctx.fillStyle = c.isPlayer ? '#ffb238' : isMW ? '#ff6250' : c.color;
       mctx.fill();
       if (c.isPlayer || isMW) {
-        mctx.strokeStyle = isMW ? '#ffe066' : '#ffffff';
+        mctx.strokeStyle = isMW ? '#ffb238' : '#ffffff';
         mctx.lineWidth = 1.8;
         mctx.stroke();
       }
     }
 
     mctx.restore();
-    mctx.strokeStyle = 'rgba(255,255,255,0.65)';
-    mctx.lineWidth = 2;
-    mctx.beginPath();
-    mctx.roundRect(2, 2, mw - 4, mh - 4, 24);
-    mctx.stroke();
   };
 
   return {

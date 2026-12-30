@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BOUNTY, MATCH, POWERUP_INFO, PowerUpType } from '../config/constants';
 import { CarEntity } from './types';
 
@@ -51,28 +52,29 @@ export class PowerupSystem {
   private coreOrbs: CoreOrb[] = [];
   private carriedCoreMeshes = new Map<string, THREE.Mesh[]>();
   private group = new THREE.Group();
-  private orbGeo = new THREE.TorusGeometry(0.45, 0.16, 6, 12);
+  private orbGeo = new THREE.TorusGeometry(0.42, 0.18, 4, 6);
   private orbMat = new THREE.MeshStandardMaterial({
-    color: '#ffe066',
-    emissive: '#ff9f1c',
-    emissiveIntensity: 1.3,
-    metalness: 0.5,
-    roughness: 0.25,
+    color: '#ffc765',
+    emissive: '#c97a1c',
+    emissiveIntensity: 0.7,
+    metalness: 0.6,
+    roughness: 0.35,
+    flatShading: true,
   });
 
-  private coreGeo = new THREE.OctahedronGeometry(0.75, 0);
+  private coreGeo = new THREE.OctahedronGeometry(0.75, 0).scale(0.8, 1.35, 0.8);
   private coreMat = new THREE.MeshStandardMaterial({
-    color: '#00f5d4',
-    emissive: '#00f5d4',
-    emissiveIntensity: 1.8,
+    color: '#bdeef5',
+    emissive: '#4fb6cc',
+    emissiveIntensity: 1.0,
     metalness: 0.4,
     roughness: 0.15,
   });
-  private carriedCoreGeo = new THREE.OctahedronGeometry(0.42, 0);
+  private carriedCoreGeo = new THREE.OctahedronGeometry(0.42, 0).scale(0.8, 1.35, 0.8);
   private carriedCoreMat = new THREE.MeshStandardMaterial({
-    color: '#ffe066',
-    emissive: '#ff9f1c',
-    emissiveIntensity: 1.9,
+    color: '#bdeef5',
+    emissive: '#4fb6cc',
+    emissiveIntensity: 1.1,
     metalness: 0.35,
     roughness: 0.15,
   });
@@ -100,14 +102,17 @@ export class PowerupSystem {
     outerGeo.rotateX(-Math.PI / 2);
     const fillGeo = new THREE.CircleGeometry(r - 0.9, 48);
     fillGeo.rotateX(-Math.PI / 2);
-    const beaconGeo = new THREE.CylinderGeometry(r, r, 11, 36, 1, true);
+    const beaconGeo = new THREE.CylinderGeometry(r, r, 11, 48, 1, true);
+    const fade = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]), 1, 2);
+    fade.magFilter = THREE.LinearFilter;
+    fade.needsUpdate = true;
 
     for (const zCfg of BOUNTY.EXTRACTION_ZONES) {
       const g = new THREE.Group();
       g.position.set(zCfg.x, 0, zCfg.z);
 
       const ringMat = new THREE.MeshBasicMaterial({
-        color: '#00f5d4',
+        color: '#8fe0ea',
         transparent: true,
         opacity: 0.9,
         side: THREE.DoubleSide,
@@ -118,7 +123,7 @@ export class PowerupSystem {
       g.add(outerRing);
 
       const fillMat = new THREE.MeshBasicMaterial({
-        color: '#00f5d4',
+        color: '#8fe0ea',
         transparent: true,
         opacity: 0.22,
         side: THREE.DoubleSide,
@@ -130,7 +135,8 @@ export class PowerupSystem {
       g.add(fillMesh);
 
       const beaconMat = new THREE.MeshBasicMaterial({
-        color: '#00f5d4',
+        alphaMap: fade,
+        color: '#8fe0ea',
         transparent: true,
         opacity: 0.14,
         side: THREE.DoubleSide,
@@ -145,26 +151,30 @@ export class PowerupSystem {
       this.extractVisuals.push({ group: g, ringMat, fillMesh, fillMat, beaconMat });
     }
 
-    // Parachute Gift Crate
+    // Steel supply crate with corner posts and a lit latch band
     this.crateMesh = new THREE.Group();
-    const box = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 2.2, 2.2),
-      new THREE.MeshStandardMaterial({
-        color: '#ff3b5c',
-        emissive: '#ff3b5c',
-        emissiveIntensity: 0.45,
-        roughness: 0.3,
-      })
+    const shell = new THREE.Mesh(
+      new THREE.BoxGeometry(2.3, 2.1, 2.3),
+      new THREE.MeshStandardMaterial({ color: '#59634f', roughness: 0.7, metalness: 0.25 })
     );
-    const ribbon1 = new THREE.Mesh(
-      new THREE.BoxGeometry(2.3, 2.3, 0.45),
-      new THREE.MeshStandardMaterial({ color: '#ffe066', emissive: '#ffe066', emissiveIntensity: 0.5 })
+    const posts: THREE.BufferGeometry[] = [];
+    for (const a of [-1.15, 1.15]) {
+      for (const b of [-1.15, 1.15]) {
+        posts.push(
+          new THREE.BoxGeometry(0.3, 2.5, 0.3).translate(a, 0, b),
+          new THREE.BoxGeometry(2.5, 0.26, 0.3).translate(0, a, b),
+          new THREE.BoxGeometry(0.3, 0.26, 2.5).translate(b, a, 0)
+        );
+      }
+    }
+    const frame = new THREE.Mesh(
+      mergeGeometries(posts),
+      new THREE.MeshStandardMaterial({ color: '#33363b', roughness: 0.5, metalness: 0.6 })
     );
-    const ribbon2 = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 2.3, 2.3),
-      new THREE.MeshStandardMaterial({ color: '#ffe066', emissive: '#ffe066', emissiveIntensity: 0.5 })
-    );
-    this.crateMesh.add(box, ribbon1, ribbon2);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.34, 2.38), new THREE.MeshBasicMaterial({ color: '#ffb958' }));
+    shell.castShadow = true;
+    frame.castShadow = true;
+    this.crateMesh.add(shell, frame, band);
     this.crateMesh.visible = false;
     scene.add(this.crateMesh);
   }
@@ -373,11 +383,11 @@ export class PowerupSystem {
           }
         }
       }
-      const zoneColor = maxRatio > 0 ? '#ffe066' : isFinalOverdrive ? '#ff9f1c' : '#00f5d4';
+      const zoneColor = maxRatio > 0 ? '#ffe0a3' : isFinalOverdrive ? '#ffb238' : '#8fe0ea';
       vis.ringMat.color.set(zoneColor);
       vis.fillMat.color.set(zoneColor);
       vis.beaconMat.color.set(zoneColor);
-      vis.beaconMat.opacity = 0.1 + pulse * 0.08 + maxRatio * 0.14;
+      vis.beaconMat.opacity = 0.3 + pulse * 0.15 + maxRatio * 0.14;
       vis.fillMesh.scale.setScalar(Math.max(0.12, maxRatio));
     }
   }
@@ -588,11 +598,11 @@ export class PowerupSystem {
       if (!isOpen) continue;
       const ratio = zoneMaxRatios[idx];
       const urgent = !isFinalOverdrive && this.extractTimeLeft <= 3.5;
-      const zoneColor = ratio > 0 ? '#ffe066' : isFinalOverdrive ? '#ff9f1c' : urgent ? '#ff9f1c' : '#00f5d4';
+      const zoneColor = ratio > 0 ? '#ffe0a3' : isFinalOverdrive ? '#ffb238' : urgent ? '#ffb238' : '#8fe0ea';
       vis.ringMat.color.set(zoneColor);
       vis.fillMat.color.set(zoneColor);
       vis.beaconMat.color.set(zoneColor);
-      vis.beaconMat.opacity = 0.1 + pulse * 0.08 + ratio * 0.14;
+      vis.beaconMat.opacity = 0.3 + pulse * 0.15 + ratio * 0.14;
       vis.fillMesh.scale.setScalar(Math.max(0.12, ratio));
     }
 

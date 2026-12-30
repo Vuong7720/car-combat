@@ -91,10 +91,10 @@ export class FloatingUISystem {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     // Name, Level & Core Bounty badge
-    ctx.font = '900 20px Fredoka, Nunito, sans-serif';
+    ctx.font = '700 22px "Barlow Condensed", "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const crown = isMostWanted ? '★ ' : '';
+    const crown = isMostWanted ? 'TRUY NÃ  ' : '';
     const coreTag = car.cores > 0 ? ` [${car.cores} LÕI]` : '';
     const label = `${crown}Lv.${car.level} ${car.name}${coreTag}`;
 
@@ -103,36 +103,28 @@ export class FloatingUISystem {
     ctx.strokeStyle = 'rgba(12, 18, 36, 0.92)';
     ctx.strokeText(label, 128, 22);
 
-    ctx.fillStyle = isMostWanted ? '#ff4d6d' : car.isPlayer ? '#ffe066' : '#ffffff';
+    ctx.fillStyle = isMostWanted ? '#ff8a78' : car.isPlayer ? '#ffc765' : '#ffffff';
     ctx.fillText(label, 128, 22);
 
     // HP Bar track
     const bx = 28;
     const by = 42;
     const bw = 200;
-    const bh = 22;
+    const bh = 11;
 
-    ctx.fillStyle = 'rgba(12, 18, 36, 0.88)';
-    ctx.beginPath();
-    ctx.roundRect(bx - 3, by - 3, bw + 6, bh + 6, 12);
-    ctx.fill();
-
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    ctx.fillStyle = 'rgba(13, 14, 18, 0.82)';
+    ctx.fillRect(bx - 3, by - 3, bw + 6, bh + 6);
 
     const pct = Math.max(0, Math.min(1, car.hp / car.maxHp));
     if (pct > 0) {
       ctx.fillStyle = car.isPlayer
-        ? '#2ec4b6'
+        ? '#7ed3b2'
         : pct > 0.5
-        ? '#4ade80'
+        ? '#e9e4d8'
         : pct > 0.25
-        ? '#facc15'
-        : '#ff3b5c';
-      ctx.beginPath();
-      ctx.roundRect(bx, by, Math.max(8, bw * pct), bh, 9);
-      ctx.fill();
+        ? '#ffb238'
+        : '#ff6250';
+      ctx.fillRect(bx, by, Math.max(3, bw * pct), bh);
     }
 
     entry.tex.needsUpdate = true;
@@ -150,7 +142,7 @@ export class FloatingUISystem {
     canvas.width = 256;
     canvas.height = 96;
     const ctx = canvas.getContext('2d')!;
-    ctx.font = '900 44px Fredoka, Nunito, sans-serif';
+    ctx.font = '700 49px "Barlow Condensed", "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 9;

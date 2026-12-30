@@ -1,8 +1,10 @@
 import { CAR_SPECS, CarTypeId } from '../config/constants';
 import { CarEntity } from '../game/types';
 import { LobbyPlayer, NetRole } from '../net/multiplayer';
-import { RACE_CAR_SPECS, RACE_TRACKS } from '../race/raceConstants';
+import { RACE_CAR_SPECS, RACE_CONFIG, RACE_TRACKS } from '../race/raceConstants';
 import { RaceTrackId } from '../race/raceTypes';
+import { escapeHtml, icon, muteLabel, qualityLabel } from './icons';
+import { trackMapSvg } from './trackMap';
 import { isTouchDevice } from '../utils/mobile';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
@@ -45,6 +47,8 @@ export interface StartMenuCallbacks {
   onExitGame: () => void;
 }
 
+const TRACK_IDS = Object.keys(RACE_TRACKS) as RaceTrackId[];
+
 function renderPips(val: number): string {
   let html = '';
   for (let i = 1; i <= 5; i++) {
@@ -60,7 +64,6 @@ export function renderStartMenu(
 ) {
   const { playMode, selectedTrack, selectedCar, playerName, mpModalOpen, roomCode, joinCodePrefill, role, myId, lobbyPlayers, lobbyStatus, lobbyError } = state;
   const isRace = playMode === 'race';
-  const trackMeta = RACE_TRACKS[selectedTrack];
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
   const touch = isTouchDevice();
@@ -69,23 +72,33 @@ export function renderStartMenu(
   const quality = cb.getQuality();
   const inRoom = roomCode.length > 0 && (role === 'host' || role === 'client');
 
+  const row = (keys: string, what: string) => `<div>${keys} ${what}</div>`;
   const controlsHint = isRace
     ? touch
-      ? `<b>Tự động tăng ga!</b> Nút Trái/Phải để lái<br/><b>Giữ DRIFT:</b> Tích 3 tầng Mini-Turbo (Xanh → Cam → Tím)<br/><span style="color:#ffbe0b;">Ăn <b>Hộp Đạo Cụ</b> trên đường để dùng 8 kỹ năng buff & phá đối thủ!</span>`
-      : `<b>WASD / Mũi tên:</b> Ga & Lái • <b>Shift:</b> Drift tích 3 tầng Mini-Turbo<br/><b>Space:</b> Dùng Đạo Cụ • <b>C:</b> Nhìn phía sau<br/><span style="color:#ffbe0b;">Ăn <b>Hộp Đạo Cụ</b> trên đường đua Vịnh Hoàng Hôn để lật kèo!</span>`
-    : touch
-    ? `<b>Kéo nửa trái:</b> Lái 360° & Drift nạp Nitro<br/><b>Giữ nút phải:</b> Nitro Lao Đâm (tăng húc, khóa súng)<br/><span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Tây/Đông</b> nộp điểm!</span>`
-    : `<b>WASD / Mũi tên:</b> Lái & Drift nạp Nitro<br/><b>Space:</b> Nitro Lao Đâm (tăng húc, khóa súng) • <b>1/2/3:</b> Chọn nâng cấp<br/><span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Tây/Đông</b> nộp điểm!</span>`;
+      ? row('Xe tự tăng ga.', 'Hai nút bên trái để lái.') +
+        row('<b>Giữ Drift</b>', 'rồi thả để bật turbo, giữ càng lâu càng mạnh.') +
+        row('<b>Đạo cụ</b>', 'nhặt từ hộp trên đường, bấm nút để dùng.')
+      : row('<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>', 'hoặc phím mũi tên để lái') +
+        row('<kbd>Shift</kbd>', 'giữ để drift, thả để bật turbo') +
+        row('<kbd>Space</kbd>', 'dùng đạo cụ nhặt từ hộp trên đường') +
+        row('<kbd>C</kbd>', 'nhìn phía sau') +
+        row('<kbd>R</kbd>', 'đưa xe về đường')
+    : (touch
+        ? row('<b>Kéo nửa trái</b>', 'màn hình để lái.') + row('<b>Giữ nút phải</b>', 'để lao đâm bằng nitro (tạm khóa súng).')
+        : row('<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>', 'hoặc phím mũi tên để lái, drift để nạp nitro') +
+          row('<kbd>Space</kbd>', 'lao đâm bằng nitro (tạm khóa súng)') +
+          row('<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>', 'chọn nâng cấp')) +
+      row('Nhặt <b>lõi</b> rồi chạy về', 'trạm Tây hoặc Đông để ghi điểm. Mỗi lõi: +12% sát thương, -5% tốc độ.');
 
   const lobbyBodyHtml = inRoom
     ? `
       <div class="room-code-banner">
         <div>
-          <div class="room-code-label">MÃ PHÒNG (${lobbyPlayers.length} / 8 NGƯỜI)</div>
+          <div class="room-code-label">Mã phòng, ${lobbyPlayers.length}/8 người</div>
           <div class="room-code-value">${roomCode}</div>
         </div>
-        <button id="btn-copy-invite" class="chibi-btn setting-pill setting-pill-accent" style="padding: 9px 14px;">
-          📋 COPY LINK MỜI
+        <button id="btn-copy-invite" class="btn setting-pill">
+          ${icon('copy')}Copy link mời
         </button>
       </div>
 
@@ -97,22 +110,22 @@ export function renderStartMenu(
             return `
               <div class="lobby-player-row ${isMe ? 'is-me' : ''}">
                 <span class="lobby-player-name">
-                  ${p.isHost ? '👑 ' : ''}${p.name}${isMe ? ' (Bạn)' : ''}
+                  ${p.isHost ? icon('crown') : ''}${escapeHtml(p.name)}${isMe ? ' (bạn)' : ''}
                 </span>
-                <span class="lobby-player-car" style="color: ${pSpec.defaultColor};">${pSpec.name}</span>
+                <span class="lobby-player-car">${pSpec.name}</span>
               </div>
             `;
           })
           .join('')}
       </div>
 
-      <div class="lobby-note">Các vị trí còn trống sẽ tự động lấp đầy bằng Bot AI đủ 8 xe.</div>
+      <div class="lobby-note">Chỗ trống sẽ do máy lái cho đủ 8 xe.</div>
 
       <div class="lobby-car-picker">
         ${carIds
           .map((id) => {
             const c = CAR_SPECS[id];
-            return `<button class="lobby-car-chip ${id === selectedCar ? 'selected' : ''}" data-lobby-car="${id}" style="border-color:${id === selectedCar ? c.defaultColor : ''};">${c.name.split(' ')[0]}</button>`;
+            return `<button class="lobby-car-chip ${id === selectedCar ? 'selected' : ''}" data-lobby-car="${id}">${c.name.split(' ')[0]}</button>`;
           })
           .join('')}
       </div>
@@ -120,29 +133,29 @@ export function renderStartMenu(
       <div class="lobby-footer-actions">
         ${
           role === 'host'
-            ? `<button id="btn-host-start" class="chibi-btn play-btn pause-btn">🚀 BẮT ĐẦU TRẬN ĐẤU</button>`
-            : `<div class="lobby-wait-pill">⏳ Đang chờ Chủ Phòng bắt đầu...</div>`
+            ? `<button id="btn-host-start" class="btn play-btn pause-btn">Bắt đầu trận</button>`
+            : `<div class="lobby-wait-pill">${icon('clock')}Đang chờ chủ phòng bắt đầu</div>`
         }
-        <button id="btn-leave-room" class="chibi-btn exit-btn pause-btn-sm" style="min-width: 112px;">RỜI PHÒNG</button>
+        <button id="btn-leave-room" class="btn exit-btn pause-btn-sm">Rời phòng</button>
       </div>
     `
     : `
       <div class="mp-name-row">
-        <label for="mp-name-input" class="mp-label">TÊN TAY ĐUA</label>
-        <input id="mp-name-input" class="mp-input" maxlength="14" value="${playerName.replace(/"/g, '&quot;')}" placeholder="Nhập tên..." />
+        <label for="mp-name-input" class="mp-label">Tên tay đua</label>
+        <input id="mp-name-input" class="mp-input" maxlength="14" value="${escapeHtml(playerName)}" placeholder="Nhập tên..." />
       </div>
 
       <div class="mp-modes-grid">
         <div class="mp-mode-box">
-          <div class="mp-box-title">TẠO PHÒNG MỚI</div>
-          <div class="mp-box-desc">Tạo mã phòng & gửi link mời tối đa 8 bạn bè (khác mạng vẫn vào được).</div>
-          <button id="btn-create-room" class="chibi-btn play-btn pause-btn-sm" style="width:100%;">⚡ TẠO PHÒNG</button>
+          <div class="mp-box-title">Tạo phòng mới</div>
+          <div class="mp-box-desc">Lấy mã phòng và gửi link mời. Tối đa 8 người, khác mạng vẫn vào được.</div>
+          <button id="btn-create-room" class="btn play-btn pause-btn-sm">Tạo phòng</button>
         </div>
 
         <div class="mp-mode-box">
-          <div class="mp-box-title">VÀO PHÒNG BẠN BÈ</div>
-          <input id="mp-join-code" class="mp-input mp-code-input" maxlength="6" value="${joinCodePrefill}" placeholder="MÃ 4 KÝ TỰ" />
-          <button id="btn-join-room" class="chibi-btn mp-btn pause-btn-sm" style="width:100%; margin-top: 8px;">🚪 VÀO PHÒNG</button>
+          <div class="mp-box-title">Vào phòng của bạn bè</div>
+          <input id="mp-join-code" class="mp-input mp-code-input" maxlength="6" value="${escapeHtml(joinCodePrefill)}" placeholder="Mã 4 ký tự" />
+          <button id="btn-join-room" class="btn pause-btn-sm">Vào phòng</button>
         </div>
       </div>
 
@@ -154,76 +167,73 @@ export function renderStartMenu(
     <div class="menu-overlay">
       <div class="menu-header">
         <div class="brand-block">
-          <div class="brand-pill">${isRace ? 'CHẾ ĐỘ CHÍNH • GRAND PRIX 3D' : 'CHẾ ĐỘ PHỤ • ONLINE & SOLO'}</div>
-          <div class="game-title">${isRace ? 'APEX GRAND PRIX' : 'APEX BOUNTY ARENA'}</div>
-          <div class="game-subtitle">${isRace ? 'Đua Xe Quán Tính Thực • Drift Mini-Turbo • 8 Đạo Cụ Chiến Thuật' : 'Đấu Trường Săn Lõi Năng Lượng • Tiến Hóa Vũ Khí 3 Cấp'}</div>
+          <div class="game-title">${isRace ? 'Apex Grand Prix' : 'Apex Bounty Arena'}</div>
           <div class="mode-switcher pointer-auto">
-            <button id="btn-mode-race" class="mode-tab race-tab ${isRace ? 'active' : ''}">🏁 GRAND PRIX (CHÍNH)</button>
-            <button id="btn-mode-battle" class="mode-tab ${!isRace ? 'active' : ''}">⚔️ BATTLE ARENA</button>
+            <button id="btn-mode-race" class="mode-tab ${isRace ? 'active' : ''}">Đua Grand Prix</button>
+            <button id="btn-mode-battle" class="mode-tab ${!isRace ? 'active' : ''}">Đấu trường</button>
           </div>
         </div>
         <div class="header-right-bar pointer-auto">
           <div class="player-name-chip">
-            <span class="name-chip-icon">🏁</span>
-            <input id="header-name-input" class="header-name-input" maxlength="14" value="${playerName.replace(/"/g, '&quot;')}" aria-label="Tên tay đua" />
+            ${icon('user')}
+            <input id="header-name-input" class="header-name-input" maxlength="14" value="${escapeHtml(playerName)}" aria-label="Tên tay đua" />
           </div>
-          <button id="btn-open-start-menu" class="chibi-btn menu-drawer-trigger">☰ MENU</button>
+          <button id="btn-open-start-menu" class="btn menu-drawer-trigger">${icon('menu')}Cài đặt</button>
         </div>
       </div>
 
       <div id="mp-lobby-modal" class="pause-overlay pointer-auto" style="display: ${mpModalOpen ? 'flex' : 'none'};">
-        <div class="chibi-panel pause-card mp-modal-card">
+        <div class="panel pause-card mp-modal-card">
           <div class="pause-header-row">
             <div>
-              <div class="pause-title" style="font-size: 1.4rem;">👥 CHƠI CÙNG BẠN BÈ</div>
-              <div class="pause-sub" style="margin-bottom: 0;">PHÒNG TRỰC TUYẾN 2–8 NGƯỜI (WEBRTC)</div>
+              <div class="pause-title">Chơi cùng bạn bè</div>
+              <div class="pause-sub">Phòng trực tuyến 2–8 người</div>
             </div>
-            <button id="btn-close-mp-modal" class="icon-btn modal-close-btn" aria-label="Đóng">✕</button>
+            <button id="btn-close-mp-modal" class="icon-btn modal-close-btn" aria-label="Đóng">${icon('close')}</button>
           </div>
           ${lobbyBodyHtml}
         </div>
       </div>
 
       <div id="start-menu-modal" class="pause-overlay pointer-auto" style="display: none;">
-        <div class="chibi-panel pause-card menu-modal-card">
+        <div class="panel pause-card menu-modal-card">
           <div class="pause-header-row">
             <div>
-              <div class="pause-title" style="font-size: 1.45rem;">MENU & CÀI ĐẶT</div>
-              <div class="pause-sub" style="margin-bottom: 0;">APEX BOUNTY CIRCUIT</div>
+              <div class="pause-title">Cài đặt</div>
             </div>
-            <button id="btn-close-start-menu" class="icon-btn modal-close-btn" aria-label="Đóng">✕</button>
+            <button id="btn-close-start-menu" class="icon-btn modal-close-btn" aria-label="Đóng">${icon('close')}</button>
           </div>
 
           <div class="menu-guide-box">${controlsHint}</div>
 
           <div class="settings-grid">
-            <button id="btn-menu-mute" class="chibi-btn setting-pill">
-              ${muted ? '🔇 Âm thanh: TẮT' : '🔊 Âm thanh: BẬT'}
+            <button id="btn-menu-mute" class="btn setting-pill">
+              ${muteLabel(muted)}
             </button>
-            <button id="btn-menu-quality" class="chibi-btn setting-pill">
-              ✨ Đồ họa: ${quality === 'high' ? 'CAO' : 'MƯỢT'}
+            <button id="btn-menu-quality" class="btn setting-pill">
+              ${qualityLabel(quality)}
             </button>
-            <button id="btn-menu-fullscreen" class="chibi-btn setting-pill">
-              ⛶ Toàn màn hình
+            <button id="btn-menu-fullscreen" class="btn setting-pill">
+              ${icon('fullscreen')}Toàn màn hình
             </button>
             ${
               showInstallBtn
-                ? `<button id="btn-install-app" class="chibi-btn setting-pill setting-pill-accent">📲 Tải App về máy</button>`
+                ? `<button id="btn-install-app" class="btn setting-pill">${icon('download')}Tải app về máy</button>`
                 : ''
             }
           </div>
 
-          <button id="btn-menu-exit" class="chibi-btn exit-btn pause-btn" style="margin-top: 10px;">
-            ✕ THOÁT GAME
+          <button id="btn-menu-exit" class="btn exit-btn pause-btn">
+            ${icon('exit')}Thoát game
           </button>
         </div>
       </div>
 
       <div id="install-guide-modal" class="pause-overlay pointer-auto" style="display: none;">
-        <div class="chibi-panel pause-card" style="max-width: 390px;">
-          <div class="pause-title" style="font-size: 1.35rem;">CÀI ĐẶT APEX 3D VỀ MÁY</div>
+        <div class="panel pause-card">
+          <div class="pause-title">Cài Apex 3D về máy</div>
           <div id="install-guide-body" class="install-guide-body"></div>
-          <button id="btn-close-install-guide" class="chibi-btn play-btn pause-btn" style="margin-top: 14px;">ĐÃ HIỂU</button>
+          <button id="btn-close-install-guide" class="btn play-btn pause-btn">Đã hiểu</button>
         </div>
       </div>
 
@@ -234,22 +244,22 @@ export function renderStartMenu(
               const c = CAR_SPECS[id];
               const rc = RACE_CAR_SPECS[id];
               return `
-                <div class="car-card ${id === selectedCar ? 'selected' : ''}" data-car="${id}">
-                  <div class="car-card-title" style="color: ${c.defaultColor}">${c.name}</div>
-                  <div class="car-card-sub">${c.subtitle}</div>
+                <div class="car-card ${id === selectedCar ? 'selected' : ''}" data-car="${id}" style="--car:${c.defaultColor}">
+                  <div class="car-card-title">${c.name}</div>
+                  <div class="car-card-sub">${c.subtitle.replace(' • ', ', ').toLowerCase().replace(/^./, (m) => m.toUpperCase())}</div>
                   ${
                     isRace
                       ? `
                         <div class="stat-row"><span>Tốc độ</span><div class="stat-pips">${renderPips(rc.statBars.speed)}</div></div>
                         <div class="stat-row"><span>Gia tốc</span><div class="stat-pips">${renderPips(rc.statBars.accel)}</div></div>
                         <div class="stat-row"><span>Drift</span><div class="stat-pips">${renderPips(rc.statBars.drift)}</div></div>
-                        <div class="stat-row"><span>Đầm nặng</span><div class="stat-pips">${renderPips(rc.statBars.weight)}</div></div>
+                        <div class="stat-row"><span>Độ đầm</span><div class="stat-pips">${renderPips(rc.statBars.weight)}</div></div>
                       `
                       : `
                         <div class="stat-row"><span>Máu</span><div class="stat-pips">${renderPips(c.statBars.hp)}</div></div>
                         <div class="stat-row"><span>Tốc độ</span><div class="stat-pips">${renderPips(c.statBars.speed)}</div></div>
                         <div class="stat-row"><span>Hỏa lực</span><div class="stat-pips">${renderPips(c.statBars.power)}</div></div>
-                        <div class="stat-row"><span>Đầm nặng</span><div class="stat-pips">${renderPips(c.statBars.weight)}</div></div>
+                        <div class="stat-row"><span>Độ đầm</span><div class="stat-pips">${renderPips(c.statBars.weight)}</div></div>
                       `
                   }
                 </div>
@@ -259,47 +269,36 @@ export function renderStartMenu(
         </div>
 
         <div class="play-cta-box pointer-auto">
-          <div class="chibi-panel selected-weapon-info">
-            ${
-              isRace
-                ? `
-                  <div class="track-selector-header">
-                    <span style="font-family: Fredoka, sans-serif; font-size: 0.92rem; color: #ffbe0b;">🗺️ CHỌN ĐƯỜNG ĐUA</span>
-                    <span style="font-size: 0.72rem; color: #00f5d4; font-weight: 800;">3 VÒNG • 8 TAY ĐUA</span>
-                  </div>
-                  <div class="track-cards-row">
-                    <div class="track-mini-card ${selectedTrack === 'sunset_bay' ? 'active' : ''}" data-track="sunset_bay" style="cursor:pointer;">
-                      <div class="track-mini-title">☀ Vịnh Hoàng Hôn</div>
-                      <div class="track-mini-meta">2.0 km • Biển & Cầu Vượt</div>
-                    </div>
-                    <div class="track-mini-card ${selectedTrack === 'neon_canyon' ? 'active' : ''}" data-track="neon_canyon" style="cursor:pointer;">
-                      <div class="track-mini-title">🌃 Hẻm Núi Neon</div>
-                      <div class="track-mini-meta">2.2 km • Đêm Cyberpunk</div>
-                    </div>
-                    <div class="track-mini-card locked" title="Đang phát triển">
-                      <div class="track-mini-title">🏔️ Đèo Tuyết Alpine</div>
-                      <div class="track-mini-meta">🔒 Sắp ra mắt</div>
-                    </div>
-                  </div>
-                `
-                : `
-                  <div style="font-family: Fredoka, sans-serif; font-size: 0.98rem; color: #ffe066;">
-                    Vũ khí: ${spec.weaponName}
-                  </div>
-                  <div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 3px; line-height: 1.35;">
-                    ${spec.role}<br/>
-                    <span style="color: #8be9fd;">${spec.weaponDesc}</span>
-                  </div>
-                `
-            }
-          </div>
+          ${
+            isRace
+              ? `
+                <div class="track-cards-row">
+                  ${TRACK_IDS.map(
+                    (id) => `
+                      <button class="track-mini-card ${selectedTrack === id ? 'active' : ''}" data-track="${id}" aria-pressed="${selectedTrack === id}">
+                        ${trackMapSvg(id)}
+                        <div class="track-mini-title">${RACE_TRACKS[id].name}</div>
+                        <div class="track-mini-meta">${RACE_TRACKS[id].subtitle}</div>
+                      </button>
+                    `
+                  ).join('')}
+                </div>
+                <div class="track-note">${RACE_CONFIG.TOTAL_LAPS} vòng, ${RACE_CONFIG.RACER_COUNT} tay đua. Đèo Tuyết Alpine sắp ra mắt.</div>
+              `
+              : `
+                <div class="panel weapon-info">
+                  <div class="weapon-name">${spec.weaponName}</div>
+                  <div class="weapon-desc">${spec.role}<br/>${spec.weaponDesc}</div>
+                </div>
+              `
+          }
           <div class="mode-cta-row">
             ${
               isRace
-                ? `<button id="btn-play-race" class="chibi-btn play-btn race-play-btn" style="flex:1;">🏁 BẮT ĐẦU ĐUA — ${trackMeta.shortName}</button>`
+                ? `<button id="btn-play-race" class="btn play-btn">Bắt đầu đua</button>`
                 : `
-                  <button id="btn-play-solo" class="chibi-btn play-btn">▶ CHƠI ĐƠN</button>
-                  <button id="btn-open-mp" class="chibi-btn mp-btn">👥 CHƠI CÙNG BẠN</button>
+                  <button id="btn-play-solo" class="btn play-btn">Chơi đơn</button>
+                  <button id="btn-open-mp" class="btn mp-btn">${icon('users')}Chơi cùng bạn</button>
                 `
             }
           </div>
@@ -359,9 +358,9 @@ export function renderStartMenu(
   const btnCopyInvite = root.querySelector('#btn-copy-invite') as HTMLButtonElement | null;
   btnCopyInvite?.addEventListener('click', async () => {
     const ok = await cb.onCopyInviteLink();
-    btnCopyInvite.textContent = ok ? '✓ ĐÃ COPY LINK!' : `MÃ: ${roomCode}`;
+    btnCopyInvite.textContent = ok ? 'Đã copy link' : `Mã: ${roomCode}`;
     window.setTimeout(() => {
-      if (btnCopyInvite) btnCopyInvite.textContent = '📋 COPY LINK MỜI';
+      if (btnCopyInvite) btnCopyInvite.innerHTML = `${icon('copy')}Copy link mời`;
     }, 2000);
   });
 
@@ -382,13 +381,13 @@ export function renderStartMenu(
   const btnMute = root.querySelector('#btn-menu-mute') as HTMLButtonElement | null;
   btnMute?.addEventListener('click', () => {
     const nextMuted = cb.onToggleMute();
-    btnMute.textContent = nextMuted ? '🔇 Âm thanh: TẮT' : '🔊 Âm thanh: BẬT';
+    btnMute.innerHTML = muteLabel(nextMuted);
   });
 
   const btnQuality = root.querySelector('#btn-menu-quality') as HTMLButtonElement | null;
   btnQuality?.addEventListener('click', () => {
     const nextQ = cb.onToggleQuality();
-    btnQuality.textContent = `✨ Đồ họa: ${nextQ === 'high' ? 'CAO' : 'MƯỢT'}`;
+    btnQuality.innerHTML = qualityLabel(nextQ);
   });
 
   root.querySelector('#btn-menu-fullscreen')?.addEventListener('click', () => {
@@ -413,9 +412,9 @@ export function renderStartMenu(
     if (result === 'manual_ios' && installModal && installBody) {
       if (startMenuModal) startMenuModal.style.display = 'none';
       installBody.innerHTML = `
-        <p>1. Bấm biểu tượng <b>Chia sẻ (⬆️)</b> ở thanh dưới trình duyệt Safari.</p>
+        <p>1. Bấm biểu tượng <b>Chia sẻ</b> ở thanh dưới trình duyệt Safari.</p>
         <p>2. Cuộn xuống chọn <b>"Thêm vào MH chính" (Add to Home Screen)</b> → bấm <b>Thêm</b>.</p>
-        <p style="color:#00f5d4;">Sau đó mở game trực tiếp từ màn hình chính!</p>
+        <p>Sau đó mở game trực tiếp từ màn hình chính!</p>
       `;
       installModal.style.display = 'flex';
     } else if (result === 'manual_other' && installModal && installBody) {
@@ -423,7 +422,7 @@ export function renderStartMenu(
       installBody.innerHTML = `
         <p>1. Bấm nút menu <b>(⋮)</b> ở góc trên trình duyệt Chrome / Edge.</p>
         <p>2. Chọn <b>"Cài đặt ứng dụng"</b> hoặc <b>"Thêm vào màn hình chính"</b>.</p>
-        <p style="color:#00f5d4;">Mở icon ngoài màn hình chính để chơi ngay không cần mở link!</p>
+        <p>Mở icon ngoài màn hình chính để chơi ngay không cần mở link!</p>
       `;
       installModal.style.display = 'flex';
     }
@@ -441,36 +440,25 @@ export function renderEndScreen(
 
   root.innerHTML = `
     <div class="end-overlay pointer-auto">
-      <div class="chibi-panel end-card">
-        <div style="text-align: center;">
-          <div style="font-size: 0.85rem; font-weight: 800; color: #8be9fd; letter-spacing: 1.5px;">KẾT THÚC TRẬN ĐẤU</div>
-          <div class="game-title" style="font-size: 2.3rem; margin-top: 4px;">
-            ${winner.isPlayer ? 'CHIẾN THẮNG RỰC RỠ!' : `${winner.name} VÔ ĐỊCH!`}
-          </div>
-        </div>
+      <div class="panel end-card">
+        <div class="game-title end-headline">${winner.isPlayer ? 'Chiến thắng!' : `${escapeHtml(winner.name)} vô địch`}</div>
+        <div class="pause-sub">Kết thúc trận đấu</div>
 
         <table class="leaderboard-table">
           <thead>
-            <tr>
-              <th>Hạng</th>
-              <th>Tay Đua</th>
-              <th>Dòng Xe</th>
-              <th>Lõi Nộp</th>
-              <th>Kills</th>
-              <th>Điểm</th>
-            </tr>
+            <tr><th>Hạng</th><th>Tay đua</th><th>Xe</th><th class="num">Lõi nộp</th><th class="num">Hạ gục</th><th class="num">Điểm</th></tr>
           </thead>
           <tbody>
             ${sorted
               .map(
                 (c, i) => `
               <tr class="${c.isPlayer ? 'leaderboard-row-player' : ''}">
-                <td>#${i + 1}</td>
-                <td style="color: ${c.color}; font-weight: 800;">${c.name}${c.isPlayer ? ' (Bạn)' : ''}</td>
-                <td style="font-size: 0.82rem; color: #cbd5e1;">${c.spec.name}</td>
-                <td style="color: #00f5d4; font-weight: 800;">${c.bankedCores}</td>
-                <td>${c.kills}</td>
-                <td style="color: #ffe066; font-weight: 800;">${c.score}</td>
+                <td class="rank-cell">${i + 1}</td>
+                <td class="name-cell"><span class="car-swatch" style="background:${c.color}"></span>${escapeHtml(c.name)}${c.isPlayer ? ' (bạn)' : ''}</td>
+                <td class="dim">${c.spec.name}</td>
+                <td class="num">${c.bankedCores}</td>
+                <td class="num">${c.kills}</td>
+                <td class="num">${c.score}</td>
               </tr>
             `
               )
@@ -479,11 +467,11 @@ export function renderEndScreen(
         </table>
 
         <div class="end-actions">
-          <button id="btn-replay" class="chibi-btn play-btn" style="padding: 13px 32px; font-size: 1.15rem;">
-            CHƠI LẠI
+          <button id="btn-replay" class="btn play-btn">
+            Chơi lại
           </button>
-          <button id="btn-end-menu" class="chibi-btn secondary-btn" style="padding: 13px 26px; font-size: 1.05rem;">
-            CHỌN XE KHÁC
+          <button id="btn-end-menu" class="btn secondary-btn">
+            Chọn xe khác
           </button>
         </div>
       </div>
@@ -497,13 +485,13 @@ export function renderEndScreen(
 export function renderExitedScreen(root: HTMLElement, onReopen: () => void) {
   root.innerHTML = `
     <div class="end-overlay pointer-auto">
-      <div class="chibi-panel pause-card" style="max-width: 380px;">
-        <div class="pause-title" style="font-size: 1.55rem;">ĐÃ THOÁT GAME</div>
-        <div style="font-size: 0.88rem; color: #cbd5e1; margin: 12px 0 18px; line-height: 1.5;">
+      <div class="panel pause-card">
+        <div class="pause-title">Đã thoát game</div>
+        <div class="dialog-text">
           Đã thoát chế độ toàn màn hình.<br/>
           Bạn có thể vuốt về màn hình chính điện thoại hoặc đóng tab trình duyệt.
         </div>
-        <button id="btn-reopen-game" class="chibi-btn play-btn pause-btn">MỞ LẠI GAME</button>
+        <button id="btn-reopen-game" class="btn play-btn pause-btn">Mở lại game</button>
       </div>
     </div>
   `;

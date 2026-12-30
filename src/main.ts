@@ -19,6 +19,8 @@ import { createTouchControls, TouchControlsController } from './ui/touchControls
 import { createRaceHUD, RaceHUDController, renderRaceEndScreen } from './race/raceHUD';
 import { RaceManager } from './race/raceManager';
 import { createRaceTouchControls, RaceTouchController } from './race/raceTouchControls';
+import { RaceTrackId } from './race/raceTypes';
+import { SceneEnvironmentMode } from './scene/lighting';
 import {
   exitFullscreenAndUnlock,
   isPortrait,
@@ -62,6 +64,7 @@ const initialUrlRoom = new URLSearchParams(window.location.search).get('room')?.
 type GameMode = 'menu' | 'playing' | 'racing' | 'ended' | 'exited';
 let mode: GameMode = 'menu';
 let playMode: PlayModeType = initialUrlRoom.length >= 4 ? 'battle' : 'race';
+let selectedTrack: RaceTrackId = 'sunset_bay';
 let selectedCar: CarTypeId = 'buggy';
 let playerName = localStorage.getItem('apex_player_name') || 'TAY ĐUA 01';
 let autoAim = true;
@@ -141,8 +144,8 @@ function setPreviewCar(type: CarTypeId) {
   gfx.scene.add(previewRig.root);
 }
 
-function setWorldVisibility(world: 'battle' | 'race') {
-  const isRaceWorld = world === 'race';
+function setWorldVisibility(world: SceneEnvironmentMode) {
+  const isRaceWorld = world !== 'battle';
   arena.group.visible = !isRaceWorld;
   props.group.visible = !isRaceWorld;
   raceManager.setVisible(isRaceWorld);
@@ -202,6 +205,7 @@ function renderCurrentStartMenu() {
     uiRoot,
     {
       playMode,
+      selectedTrack,
       selectedCar,
       playerName,
       mpModalOpen,
@@ -217,6 +221,10 @@ function renderCurrentStartMenu() {
       onSelectPlayMode: (nextPlayMode) => {
         playMode = nextPlayMode;
         if (previewRig) previewRig.turretGroup.visible = playMode === 'battle';
+        renderCurrentStartMenu();
+      },
+      onSelectTrack: (trackId) => {
+        selectedTrack = trackId;
         renderCurrentStartMenu();
       },
       onSelectCar: (id) => {
@@ -371,7 +379,8 @@ function startRaceGame() {
   }
   hud = null;
   match.cleanup();
-  setWorldVisibility('race');
+  raceManager.loadTrack(selectedTrack);
+  setWorldVisibility(selectedTrack === 'neon_canyon' ? 'race_neon' : 'race_sunset');
   mode = 'racing';
 
   raceHud = createRaceHUD(uiRoot, raceManager.track, {
@@ -406,6 +415,7 @@ function endRaceGame() {
   renderRaceEndScreen(
     uiRoot,
     raceManager.cars,
+    selectedTrack,
     () => startRaceGame(),
     () => showMenu()
   );

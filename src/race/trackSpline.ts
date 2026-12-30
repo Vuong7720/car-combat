@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BoostPadDef, JumpRampDef, TrackSample, TrackZone } from './raceTypes';
+import { BoostPadDef, JumpRampDef, RaceTrackId, TrackSample, TrackZone } from './raceTypes';
 
 interface ControlWaypoint {
   x: number;
@@ -10,102 +10,157 @@ interface ControlWaypoint {
   zone: TrackZone;
 }
 
+interface TrackLayoutConfig {
+  waypoints: ControlWaypoint[];
+  boostPads: BoostPadDef[];
+  jumpRamps: JumpRampDef[];
+  itemBoxRowsT: number[];
+}
+
 /**
- * Sunset Coastal Bay — Scenic 3D closed-loop Grand Prix circuit (~1,600m)
- * Zones:
- *  1. Coastal Start Boulevard (wide, grandstands, palm trees, golden bay view)
- *  2. Emerald Hills S-Curves (elevated sweeping curves with banked turns)
- *  3. Ocean Suspension Bridge (high over shimmering sunset sea, boost pads)
- *  4. Crystal Limestone Tunnel (glowing neon arches, fast sweeping bend)
- *  5. Sunset Beach & Jump Bay (right along the foaming shoreline + jump ramp)
+ * Track 1: Sunset Coastal Bay (~1,600m)
  */
-const SUNSET_BAY_WAYPOINTS: ControlWaypoint[] = [
-  // 0: Start / Finish straight (heading -Z)
-  { x: 0, y: 4.5, z: 90, halfWidth: 14.5, bankAngle: 0, zone: 'coastal' },
-  { x: 0, y: 4.5, z: -15, halfWidth: 14.5, bankAngle: 0, zone: 'coastal' },
-  { x: 14, y: 6.0, z: -115, halfWidth: 14.0, bankAngle: 0.08, zone: 'coastal' },
+const SUNSET_BAY_CONFIG: TrackLayoutConfig = {
+  waypoints: [
+    { x: 0, y: 4.5, z: 90, halfWidth: 14.5, bankAngle: 0, zone: 'coastal' },
+    { x: 0, y: 4.5, z: -15, halfWidth: 14.5, bankAngle: 0, zone: 'coastal' },
+    { x: 14, y: 6.0, z: -115, halfWidth: 14.0, bankAngle: 0.08, zone: 'coastal' },
 
-  // Emerald Hills S-Curves (climb up and sweep East)
-  { x: 82, y: 12.0, z: -195, halfWidth: 13.5, bankAngle: 0.14, zone: 'hills' },
-  { x: 185, y: 16.5, z: -185, halfWidth: 13.5, bankAngle: -0.10, zone: 'hills' },
-  { x: 255, y: 13.5, z: -110, halfWidth: 14.0, bankAngle: 0.14, zone: 'hills' },
-  { x: 225, y: 11.0, z: -18, halfWidth: 13.5, bankAngle: -0.12, zone: 'hills' },
+    { x: 82, y: 12.0, z: -195, halfWidth: 13.5, bankAngle: 0.14, zone: 'hills' },
+    { x: 185, y: 16.5, z: -185, halfWidth: 13.5, bankAngle: -0.10, zone: 'hills' },
+    { x: 255, y: 13.5, z: -110, halfWidth: 14.0, bankAngle: 0.14, zone: 'hills' },
+    { x: 225, y: 11.0, z: -18, halfWidth: 13.5, bankAngle: -0.12, zone: 'hills' },
 
-  // Sweeping entry onto Ocean Suspension Bridge
-  { x: 295, y: 15.0, z: 72, halfWidth: 13.0, bankAngle: 0.06, zone: 'bridge' },
-  { x: 270, y: 18.5, z: 185, halfWidth: 12.8, bankAngle: 0.04, zone: 'bridge' },
-  { x: 175, y: 17.5, z: 255, halfWidth: 12.8, bankAngle: 0.08, zone: 'bridge' },
-  { x: 70, y: 14.0, z: 275, halfWidth: 13.2, bankAngle: 0.06, zone: 'bridge' },
+    { x: 295, y: 15.0, z: 72, halfWidth: 13.0, bankAngle: 0.06, zone: 'bridge' },
+    { x: 270, y: 18.5, z: 185, halfWidth: 12.8, bankAngle: 0.04, zone: 'bridge' },
+    { x: 175, y: 17.5, z: 255, halfWidth: 12.8, bankAngle: 0.08, zone: 'bridge' },
+    { x: 70, y: 14.0, z: 275, halfWidth: 13.2, bankAngle: 0.06, zone: 'bridge' },
 
-  // Crystal Limestone Tunnel (descend and curve West)
-  { x: -42, y: 9.0, z: 268, halfWidth: 13.5, bankAngle: 0.14, zone: 'tunnel' },
-  { x: -145, y: 7.5, z: 228, halfWidth: 13.5, bankAngle: 0.16, zone: 'tunnel' },
-  { x: -215, y: 6.5, z: 148, halfWidth: 14.0, bankAngle: 0.10, zone: 'tunnel' },
+    { x: -42, y: 9.0, z: 268, halfWidth: 13.5, bankAngle: 0.14, zone: 'tunnel' },
+    { x: -145, y: 7.5, z: 228, halfWidth: 13.5, bankAngle: 0.16, zone: 'tunnel' },
+    { x: -215, y: 6.5, z: 148, halfWidth: 14.0, bankAngle: 0.10, zone: 'tunnel' },
 
-  // Sunset Beach & Jump Ramp
-  { x: -235, y: 3.8, z: 38, halfWidth: 15.0, bankAngle: 0.04, zone: 'beach' },
-  { x: -200, y: 3.6, z: -65, halfWidth: 15.0, bankAngle: 0.10, zone: 'beach' },
-  { x: -125, y: 4.2, z: -12, halfWidth: 14.2, bankAngle: -0.10, zone: 'beach' },
+    { x: -235, y: 3.8, z: 38, halfWidth: 15.0, bankAngle: 0.04, zone: 'beach' },
+    { x: -200, y: 3.6, z: -65, halfWidth: 15.0, bankAngle: 0.10, zone: 'beach' },
+    { x: -125, y: 4.2, z: -12, halfWidth: 14.2, bankAngle: -0.10, zone: 'beach' },
 
-  // Final Sweeping Turn back onto Start/Finish Straight
-  { x: -102, y: 4.5, z: 118, halfWidth: 14.5, bankAngle: 0.13, zone: 'coastal' },
-  { x: -35, y: 4.5, z: 162, halfWidth: 14.5, bankAngle: 0.06, zone: 'coastal' },
-];
+    { x: -102, y: 4.5, z: 118, halfWidth: 14.5, bankAngle: 0.13, zone: 'coastal' },
+    { x: -35, y: 4.5, z: 162, halfWidth: 14.5, bankAngle: 0.06, zone: 'coastal' },
+  ],
+  boostPads: [
+    { t: 0.06, lateralOffset: 0.0, length: 12, width: 5.8 },
+    { t: 0.22, lateralOffset: -0.25, length: 13, width: 5.8 },
+    { t: 0.41, lateralOffset: 0.0, length: 15, width: 6.2 },
+    { t: 0.48, lateralOffset: 0.22, length: 15, width: 6.2 },
+    { t: 0.63, lateralOffset: -0.15, length: 14, width: 6.0 },
+    { t: 0.80, lateralOffset: 0.0, length: 13, width: 6.2 },
+    { t: 0.93, lateralOffset: 0.15, length: 12, width: 5.8 },
+  ],
+  jumpRamps: [
+    { t: 0.45, lateralOffset: -0.32, length: 14, width: 6.5, launchVy: 11.2, boostSpeed: 4 },
+    { t: 0.77, lateralOffset: 0.0, length: 16, width: 9.0, launchVy: 13.0, boostSpeed: 5 },
+  ],
+  itemBoxRowsT: [0.09, 0.26, 0.44, 0.61, 0.74, 0.88],
+};
 
-export const SUNSET_BOOST_PADS: BoostPadDef[] = [
-  { t: 0.06, lateralOffset: 0.0, length: 12, width: 5.8 },
-  { t: 0.22, lateralOffset: -0.25, length: 13, width: 5.8 },
-  { t: 0.41, lateralOffset: 0.0, length: 15, width: 6.2 },
-  { t: 0.48, lateralOffset: 0.22, length: 15, width: 6.2 },
-  { t: 0.63, lateralOffset: -0.15, length: 14, width: 6.0 },
-  { t: 0.80, lateralOffset: 0.0, length: 13, width: 6.2 },
-  { t: 0.93, lateralOffset: 0.15, length: 12, width: 5.8 },
-];
+/**
+ * Track 2: Neon Cyber Canyon (~2,230m)
+ * Fast flowing high-speed cyberpunk circuit with dramatic canyon elevation drops,
+ * high-altitude laser bridge over plasma gorge, quantum tunnel & sweeping hairpin!
+ */
+const NEON_CANYON_CONFIG: TrackLayoutConfig = {
+  waypoints: [
+    // Cyber City Start Straight (heading -Z)
+    { x: 0, y: 6.0, z: 105, halfWidth: 15.0, bankAngle: 0, zone: 'coastal' },
+    { x: 0, y: 6.0, z: -25, halfWidth: 15.0, bankAngle: 0, zone: 'coastal' },
+    { x: -18, y: 9.5, z: -145, halfWidth: 14.2, bankAngle: -0.10, zone: 'coastal' },
 
-export const SUNSET_JUMP_RAMPS: JumpRampDef[] = [
-  { t: 0.45, lateralOffset: -0.32, length: 14, width: 6.5, launchVy: 11.2, boostSpeed: 4 },
-  { t: 0.77, lateralOffset: 0.0, length: 16, width: 9.0, launchVy: 13.0, boostSpeed: 5 },
-];
+    // High-speed Neon Canyon Climb & Banked Sweeper
+    { x: -115, y: 17.0, z: -235, halfWidth: 13.8, bankAngle: -0.16, zone: 'hills' },
+    { x: -230, y: 23.0, z: -200, halfWidth: 13.8, bankAngle: -0.14, zone: 'hills' },
+    { x: -280, y: 18.5, z: -85, halfWidth: 14.0, bankAngle: 0.12, zone: 'hills' },
+    { x: -205, y: 16.0, z: 12, halfWidth: 13.5, bankAngle: -0.14, zone: 'hills' },
 
-export const ITEM_BOX_ROWS_T = [0.09, 0.26, 0.44, 0.61, 0.74, 0.88];
+    // Sky-High Laser Suspension Bridge over Plasma Lake
+    { x: -235, y: 21.5, z: 130, halfWidth: 13.2, bankAngle: 0.06, zone: 'bridge' },
+    { x: -165, y: 24.0, z: 245, halfWidth: 13.0, bankAngle: 0.08, zone: 'bridge' },
+    { x: -35, y: 22.0, z: 295, halfWidth: 13.2, bankAngle: 0.06, zone: 'bridge' },
+    { x: 95, y: 16.5, z: 270, halfWidth: 13.5, bankAngle: 0.10, zone: 'bridge' },
+
+    // Quantum Light Tunnel curving North-East
+    { x: 195, y: 12.0, z: 205, halfWidth: 13.8, bankAngle: 0.16, zone: 'tunnel' },
+    { x: 255, y: 10.0, z: 95, halfWidth: 13.8, bankAngle: 0.15, zone: 'tunnel' },
+    { x: 235, y: 8.5, z: -25, halfWidth: 14.2, bankAngle: 0.08, zone: 'tunnel' },
+
+    // Fast Downhill Canyon Chute + Jump Ramp + Final Chicane
+    { x: 175, y: 12.5, z: -135, halfWidth: 14.5, bankAngle: -0.12, zone: 'beach' },
+    { x: 105, y: 7.0, z: -70, halfWidth: 14.5, bankAngle: 0.12, zone: 'beach' },
+    { x: 120, y: 6.0, z: 65, halfWidth: 14.5, bankAngle: 0.14, zone: 'coastal' },
+    { x: 58, y: 6.0, z: 155, halfWidth: 14.8, bankAngle: 0.08, zone: 'coastal' },
+  ],
+  boostPads: [
+    { t: 0.07, lateralOffset: 0.0, length: 14, width: 6.2 },
+    { t: 0.21, lateralOffset: 0.22, length: 14, width: 6.0 },
+    { t: 0.42, lateralOffset: 0.0, length: 16, width: 6.4 },
+    { t: 0.50, lateralOffset: -0.20, length: 16, width: 6.4 },
+    { t: 0.64, lateralOffset: 0.0, length: 15, width: 6.2 },
+    { t: 0.81, lateralOffset: 0.0, length: 14, width: 6.2 },
+    { t: 0.94, lateralOffset: -0.18, length: 13, width: 6.0 },
+  ],
+  jumpRamps: [
+    { t: 0.46, lateralOffset: 0.25, length: 15, width: 7.0, launchVy: 11.8, boostSpeed: 4 },
+    { t: 0.84, lateralOffset: 0.0, length: 16, width: 8.5, launchVy: 13.2, boostSpeed: 5 },
+  ],
+  itemBoxRowsT: [0.09, 0.25, 0.43, 0.59, 0.75, 0.90],
+};
+
+export const TRACK_LAYOUTS: Record<RaceTrackId, TrackLayoutConfig> = {
+  sunset_bay: SUNSET_BAY_CONFIG,
+  neon_canyon: NEON_CANYON_CONFIG,
+};
 
 export class RaceTrackSpline {
+  readonly trackId: RaceTrackId;
   readonly curve: THREE.CatmullRomCurve3;
   readonly samples: TrackSample[] = [];
   readonly totalLength: number;
-  readonly boostPads: BoostPadDef[] = SUNSET_BOOST_PADS;
-  readonly jumpRamps: JumpRampDef[] = SUNSET_JUMP_RAMPS;
-  readonly itemBoxRowsT: number[] = ITEM_BOX_ROWS_T;
+  readonly boostPads: BoostPadDef[];
+  readonly jumpRamps: JumpRampDef[];
+  readonly itemBoxRowsT: number[];
   readonly bounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
 
-  constructor(sampleCount = 560) {
-    const pts = SUNSET_BAY_WAYPOINTS.map((w) => new THREE.Vector3(w.x, w.y, w.z));
+  constructor(trackId: RaceTrackId = 'sunset_bay', sampleCount = 560) {
+    this.trackId = trackId;
+    const cfg = TRACK_LAYOUTS[trackId];
+    this.boostPads = cfg.boostPads;
+    this.jumpRamps = cfg.jumpRamps;
+    this.itemBoxRowsT = cfg.itemBoxRowsT;
+
+    const pts = cfg.waypoints.map((w) => new THREE.Vector3(w.x, w.y, w.z));
     this.curve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.45);
     this.totalLength = this.curve.getLength();
 
     const worldUp = new THREE.Vector3(0, 1, 0);
-    const wpCount = SUNSET_BAY_WAYPOINTS.length;
+    const wpCount = cfg.waypoints.length;
 
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
     let maxZ = -Infinity;
 
-    // First pass: position, tangent, interpolated width/bank/zone
     for (let i = 0; i < sampleCount; i++) {
       const t = i / sampleCount;
       const pos = this.curve.getPointAt(t);
       const tangent = this.curve.getTangentAt(t).normalize();
 
-      // Interpolate metadata from waypoints
       const wpFloat = t * wpCount;
       const wpIdx0 = Math.floor(wpFloat) % wpCount;
       const wpIdx1 = (wpIdx0 + 1) % wpCount;
       const frac = wpFloat - Math.floor(wpFloat);
       const smoothFrac = frac * frac * (3 - 2 * frac);
 
-      const w0 = SUNSET_BAY_WAYPOINTS[wpIdx0];
-      const w1 = SUNSET_BAY_WAYPOINTS[wpIdx1];
+      const w0 = cfg.waypoints[wpIdx0];
+      const w1 = cfg.waypoints[wpIdx1];
       const halfWidth = THREE.MathUtils.lerp(w0.halfWidth, w1.halfWidth, smoothFrac);
       const bankAngle = THREE.MathUtils.lerp(w0.bankAngle, w1.bankAngle, smoothFrac);
       const zone = frac < 0.5 ? w0.zone : w1.zone;
@@ -113,7 +168,6 @@ export class RaceTrackSpline {
       const flatRight = new THREE.Vector3().crossVectors(tangent, worldUp).normalize();
       const baseUp = new THREE.Vector3().crossVectors(flatRight, tangent).normalize();
 
-      // Apply banking rotation around tangent axis
       const qBank = new THREE.Quaternion().setFromAxisAngle(tangent, bankAngle);
       const right = flatRight.clone().applyQuaternion(qBank).normalize();
       const up = baseUp.clone().applyQuaternion(qBank).normalize();
@@ -138,7 +192,6 @@ export class RaceTrackSpline {
       });
     }
 
-    // Second pass: signed horizontal curvature for AI braking/drifting and chevron signs
     for (let i = 0; i < sampleCount; i++) {
       const prev = this.samples[(i - 3 + sampleCount) % sampleCount];
       const next = this.samples[(i + 3) % sampleCount];
@@ -158,9 +211,6 @@ export class RaceTrackSpline {
     return this.samples[idx];
   }
 
-  /**
-   * Returns world point on the track surface at (t, lateralOffset in meters).
-   */
   getWorldPoint(t: number, lateralMeters: number, out = new THREE.Vector3()): THREE.Vector3 {
     const wrapped = ((t % 1) + 1) % 1;
     const f = wrapped * this.samples.length;
@@ -180,9 +230,6 @@ export class RaceTrackSpline {
     return out;
   }
 
-  /**
-   * Fast projection of (x, z) onto the nearest spline sample using hintIdx.
-   */
   project(
     x: number,
     z: number,
@@ -213,7 +260,6 @@ export class RaceTrackSpline {
           bestIdx = idx;
         }
       }
-      // Fallback to full scan if car jumped far away
       if (bestDistSq > 1600) {
         for (let i = 0; i < n; i++) {
           const p = this.samples[i].pos;
@@ -248,7 +294,6 @@ export class RaceTrackSpline {
     const segLen = this.totalLength / n;
     const along = THREE.MathUtils.clamp(dx * s.tangent.x + dz * s.tangent.z, -segLen, segLen);
 
-    // Continuously interpolated centerline point & frame so wall constraints NEVER snap to discrete samples!
     let interpRightX = s.right.x;
     let interpRightY = s.right.y;
     let interpRightZ = s.right.z;
@@ -276,7 +321,6 @@ export class RaceTrackSpline {
 
     const rLen3D = Math.hypot(interpRightX, interpRightY, interpRightZ) || 1;
     const nyRatio = interpRightY / rLen3D;
-    // Normalize horizontal right vector strictly in XZ plane so wall clamping has zero banking drift!
     const rLen2D = Math.hypot(interpRightX, interpRightZ) || 1;
     interpRightX /= rLen2D;
     interpRightZ /= rLen2D;
@@ -296,13 +340,9 @@ export class RaceTrackSpline {
     };
   }
 
-  /**
-   * Minimum horizontal distance from (x, z) to the track centerline (for placing environment props safely off-road).
-   */
   distanceToTrack(x: number, z: number): { dist: number; sample: TrackSample } {
     let bestD2 = Infinity;
     let bestSample = this.samples[0];
-    // Step by 2 for fast environment placement
     for (let i = 0; i < this.samples.length; i += 2) {
       const s = this.samples[i];
       const dx = x - s.pos.x;

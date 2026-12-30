@@ -5,20 +5,24 @@ import { buildChibiCar } from '../models/chibiCars';
 import { ParticleSystem } from '../scene/particles';
 import { updateRaceAI } from './raceAI';
 import { RACE_CAR_SPECS, RACE_CONFIG, RACE_ITEMS } from './raceConstants';
+import { createNeonCanyonEnvironment } from './cyberEnvironment';
+import { disposeGroupResources } from './disposeGroup';
 import { createSunsetBayEnvironment, RaceEnvironmentVisuals } from './environment';
 import { RaceHUDController } from './raceHUD';
 import { RaceItemSystem } from './raceItems';
 import { stepRacePhysics } from './racePhysics';
 import { createRaceTrackVisuals, RaceTrackVisuals } from './trackMesh';
 import { RaceTrackSpline } from './trackSpline';
-import { RaceCarEntity } from './raceTypes';
+import { RaceCarEntity, RaceTrackId } from './raceTypes';
 
 export class RaceManager {
   readonly worldGroup = new THREE.Group();
-  readonly track: RaceTrackSpline;
-  private trackVisuals: RaceTrackVisuals;
-  private envVisuals: RaceEnvironmentVisuals;
-  private itemSystem: RaceItemSystem;
+  track!: RaceTrackSpline;
+  currentTrackId: RaceTrackId = 'sunset_bay';
+  private trackVisuals!: RaceTrackVisuals;
+  private envVisuals!: RaceEnvironmentVisuals;
+  private itemSystem!: RaceItemSystem;
+  private trackLoaded = false;
 
   cars: RaceCarEntity[] = [];
   player!: RaceCarEntity;
@@ -45,16 +49,40 @@ export class RaceManager {
     private particles: ParticleSystem,
     private audio: SynthAudio
   ) {
-    this.track = new RaceTrackSpline(560);
+    this.worldGroup.visible = false;
+    this.scene.add(this.worldGroup);
+    this.loadTrack('sunset_bay');
+  }
+
+  loadTrack(trackId: RaceTrackId) {
+    if (this.trackLoaded && this.currentTrackId === trackId) return;
+
+    if (this.trackLoaded) {
+      this.cleanupCars();
+      this.worldGroup.remove(this.envVisuals.group);
+      this.worldGroup.remove(this.trackVisuals.group);
+      this.worldGroup.remove(this.itemSystem.group);
+      this.envVisuals.dispose();
+      this.trackVisuals.dispose();
+      this.itemSystem.dispose();
+      disposeGroupResources(this.envVisuals.group);
+      disposeGroupResources(this.trackVisuals.group);
+      disposeGroupResources(this.itemSystem.group);
+    }
+
+    this.currentTrackId = trackId;
+    this.track = new RaceTrackSpline(trackId, 560);
     this.trackVisuals = createRaceTrackVisuals(this.track);
-    this.envVisuals = createSunsetBayEnvironment(this.track);
+    this.envVisuals =
+      trackId === 'neon_canyon'
+        ? createNeonCanyonEnvironment(this.track)
+        : createSunsetBayEnvironment(this.track);
     this.itemSystem = new RaceItemSystem(this.track);
 
     this.worldGroup.add(this.envVisuals.group);
     this.worldGroup.add(this.trackVisuals.group);
     this.worldGroup.add(this.itemSystem.group);
-    this.worldGroup.visible = false;
-    this.scene.add(this.worldGroup);
+    this.trackLoaded = true;
   }
 
   setVisible(visible: boolean) {
@@ -536,6 +564,7 @@ export class RaceManager {
   cleanupCars() {
     for (const c of this.cars) {
       this.worldGroup.remove(c.rig.root);
+      disposeGroupResources(c.rig.root);
     }
     this.cars = [];
   }

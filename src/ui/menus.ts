@@ -1,7 +1,8 @@
 import { CAR_SPECS, CarTypeId } from '../config/constants';
 import { CarEntity } from '../game/types';
 import { LobbyPlayer, NetRole } from '../net/multiplayer';
-import { RACE_CAR_SPECS } from '../race/raceConstants';
+import { RACE_CAR_SPECS, RACE_TRACKS } from '../race/raceConstants';
+import { RaceTrackId } from '../race/raceTypes';
 import { isTouchDevice } from '../utils/mobile';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
@@ -9,6 +10,7 @@ export type PlayModeType = 'battle' | 'race';
 
 export interface StartMenuState {
   playMode: PlayModeType;
+  selectedTrack: RaceTrackId;
   selectedCar: CarTypeId;
   playerName: string;
   mpModalOpen: boolean;
@@ -23,6 +25,7 @@ export interface StartMenuState {
 
 export interface StartMenuCallbacks {
   onSelectPlayMode: (mode: PlayModeType) => void;
+  onSelectTrack: (id: RaceTrackId) => void;
   onSelectCar: (id: CarTypeId) => void;
   onChangeName: (name: string) => void;
   onStartSolo: () => void;
@@ -55,8 +58,9 @@ export function renderStartMenu(
   state: StartMenuState,
   cb: StartMenuCallbacks
 ) {
-  const { playMode, selectedCar, playerName, mpModalOpen, roomCode, joinCodePrefill, role, myId, lobbyPlayers, lobbyStatus, lobbyError } = state;
+  const { playMode, selectedTrack, selectedCar, playerName, mpModalOpen, roomCode, joinCodePrefill, role, myId, lobbyPlayers, lobbyStatus, lobbyError } = state;
   const isRace = playMode === 'race';
+  const trackMeta = RACE_TRACKS[selectedTrack];
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
   const touch = isTouchDevice();
@@ -264,13 +268,13 @@ export function renderStartMenu(
                     <span style="font-size: 0.72rem; color: #00f5d4; font-weight: 800;">3 VÒNG • 8 TAY ĐUA</span>
                   </div>
                   <div class="track-cards-row">
-                    <div class="track-mini-card active">
+                    <div class="track-mini-card ${selectedTrack === 'sunset_bay' ? 'active' : ''}" data-track="sunset_bay" style="cursor:pointer;">
                       <div class="track-mini-title">☀ Vịnh Hoàng Hôn</div>
-                      <div class="track-mini-meta">1.6 km • Biển & Cầu Vượt</div>
+                      <div class="track-mini-meta">2.0 km • Biển & Cầu Vượt</div>
                     </div>
-                    <div class="track-mini-card locked" title="Đang phát triển">
+                    <div class="track-mini-card ${selectedTrack === 'neon_canyon' ? 'active' : ''}" data-track="neon_canyon" style="cursor:pointer;">
                       <div class="track-mini-title">🌃 Hẻm Núi Neon</div>
-                      <div class="track-mini-meta">🔒 Sắp ra mắt</div>
+                      <div class="track-mini-meta">2.2 km • Đêm Cyberpunk</div>
                     </div>
                     <div class="track-mini-card locked" title="Đang phát triển">
                       <div class="track-mini-title">🏔️ Đèo Tuyết Alpine</div>
@@ -292,7 +296,7 @@ export function renderStartMenu(
           <div class="mode-cta-row">
             ${
               isRace
-                ? `<button id="btn-play-race" class="chibi-btn play-btn race-play-btn" style="flex:1;">🏁 BẮT ĐẦU ĐUA — VỊNH HOÀNG HÔN</button>`
+                ? `<button id="btn-play-race" class="chibi-btn play-btn race-play-btn" style="flex:1;">🏁 BẮT ĐẦU ĐUA — ${trackMeta.shortName}</button>`
                 : `
                   <button id="btn-play-solo" class="chibi-btn play-btn">▶ CHƠI ĐƠN</button>
                   <button id="btn-open-mp" class="chibi-btn mp-btn">👥 CHƠI CÙNG BẠN</button>
@@ -303,6 +307,13 @@ export function renderStartMenu(
       </div>
     </div>
   `;
+
+  root.querySelectorAll<HTMLElement>('[data-track]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const id = el.dataset.track as RaceTrackId;
+      cb.onSelectTrack(id);
+    });
+  });
 
   root.querySelectorAll<HTMLElement>('.car-card').forEach((el) => {
     el.addEventListener('click', () => {

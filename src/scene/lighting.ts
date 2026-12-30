@@ -8,6 +8,8 @@ import { isTouchDevice } from '../utils/mobile';
 
 export type GraphicsQuality = 'high' | 'smooth';
 
+export type SceneEnvironmentMode = 'battle' | 'race_sunset' | 'race_neon';
+
 export interface SceneGraphics {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
@@ -16,7 +18,7 @@ export interface SceneGraphics {
   sunLight: THREE.DirectionalLight;
   renderFrame: () => void;
   updateShadowTarget: (x: number, z: number) => void;
-  setEnvironmentMode: (mode: 'battle' | 'race') => void;
+  setEnvironmentMode: (mode: SceneEnvironmentMode) => void;
   setQuality: (quality: GraphicsQuality) => void;
   getQuality: () => GraphicsQuality;
   resize: () => void;
@@ -118,11 +120,11 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
 
-  let envMode: 'battle' | 'race' = 'battle';
+  let envMode: SceneEnvironmentMode = 'battle';
 
-  const setEnvironmentMode = (nextMode: 'battle' | 'race') => {
+  const setEnvironmentMode = (nextMode: SceneEnvironmentMode) => {
     envMode = nextMode;
-    if (nextMode === 'race') {
+    if (nextMode === 'race_sunset') {
       camera.far = 2600;
       camera.fov = 57;
       camera.updateProjectionMatrix();
@@ -134,7 +136,22 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
       hemiLight.groundColor.set('#282d52');
       hemiLight.intensity = 0.48;
       scene.environmentIntensity = 0.78;
-      // Direct native hardware MSAA rendering in Racing mode eliminates HalfFloat Bloom FBO bottleneck (2-3x FPS boost!)
+      useComposer = false;
+      const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    } else if (nextMode === 'race_neon') {
+      camera.far = 2600;
+      camera.fov = 57;
+      camera.updateProjectionMatrix();
+      scene.fog = new THREE.FogExp2('#1a0d36', 0.00055);
+      scene.background = new THREE.Color('#09071a');
+      sunLight.color.set('#a5f3fc');
+      sunLight.intensity = 2.4;
+      hemiLight.color.set('#c084fc');
+      hemiLight.groundColor.set('#0f172a');
+      hemiLight.intensity = 0.58;
+      scene.environmentIntensity = 0.85;
       useComposer = false;
       const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
@@ -158,8 +175,10 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
 
   const updateShadowTarget = (x: number, z: number) => {
     sunLight.target.position.set(x, 0, z);
-    if (envMode === 'race') {
+    if (envMode === 'race_sunset') {
       sunLight.position.set(x - 75, 58, z - 95);
+    } else if (envMode === 'race_neon') {
+      sunLight.position.set(x + 65, 70, z - 90);
     } else {
       sunLight.position.set(x + 55, 62, z + 42);
     }

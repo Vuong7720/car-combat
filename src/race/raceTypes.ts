@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { CarSpec, CarTypeId } from '../config/constants';
 import { ChibiCarRig } from '../models/chibiCars';
 
+export type RaceTrackId = 'sunset_bay' | 'neon_canyon';
+
 export type RaceItemId =
   | 'turbo'
   | 'triple_turbo'

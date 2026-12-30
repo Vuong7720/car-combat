@@ -269,6 +269,10 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
 
   const posAttr = terrainGeo.attributes.position;
 
+  // Must exceed one grid-cell diagonal, otherwise a triangle can span from a raised
+  // hillside vertex to the roadbed and poke up through the asphalt.
+  const safeMargin = (terrainSize / segs) * Math.SQRT2 + 2.5;
+
   const evalTerrainHeight = (x: number, z: number): number => {
     const { dist, sample } = track.distanceToTrack(x, z);
     const n1 = Math.sin(x * 0.015) * Math.cos(z * 0.014) * 6.5;
@@ -279,8 +283,9 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
     }
 
     // Keep terrain cleanly below the roadbed across the entire road corridor + barrier margin!
-    const safeRoadY = sample.pos.y - 1.95;
-    if (dist < sample.halfWidth + 5.8) {
+    // Banked corners drop one road edge below the centreline, so sink the bed by that much too
+    const safeRoadY = sample.pos.y - 1.95 - Math.abs(Math.sin(sample.bankAngle)) * sample.halfWidth;
+    if (dist < sample.halfWidth + safeMargin) {
       return safeRoadY;
     }
 
@@ -289,7 +294,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
       return Math.max(-7, sample.pos.y - 1.6 + ridge + n1);
     }
 
-    const shoulder = dist - (sample.halfWidth + 5.8);
+    const shoulder = dist - (sample.halfWidth + safeMargin);
     const falloff = Math.exp(-shoulder / 76);
 
     let landH = (sample.pos.y - 0.8) * falloff - (1 - falloff) * 9.5 + n1 * falloff + n2 * 0.55;
@@ -301,8 +306,8 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
     landH = Math.max(landH, -8 + hillNE + hillNW + centerIsle + n1 * 0.5);
 
     // Smooth blend from safe roadbed edge outward so triangles NEVER poke through asphalt
-    if (dist < sample.halfWidth + 16) {
-      const blend = THREE.MathUtils.clamp((dist - (sample.halfWidth + 5.8)) / 10.2, 0, 1);
+    if (shoulder < 10.2) {
+      const blend = THREE.MathUtils.clamp(shoulder / 10.2, 0, 1);
       const smoothB = blend * blend * (3 - 2 * blend);
       landH = THREE.MathUtils.lerp(safeRoadY, Math.min(landH, sample.pos.y + 9), smoothB);
     }

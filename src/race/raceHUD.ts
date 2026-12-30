@@ -1,6 +1,6 @@
-import { RACE_CONFIG, RACE_ITEMS } from './raceConstants';
+import { RACE_CONFIG, RACE_ITEMS, RACE_TRACKS } from './raceConstants';
 import { RaceTrackSpline } from './trackSpline';
-import { RaceCarEntity } from './raceTypes';
+import { RaceCarEntity, RaceTrackId } from './raceTypes';
 
 export interface RaceHUDController {
   update: (
@@ -111,7 +111,7 @@ export function createRaceHUD(
     <div id="race-pause-overlay" class="pause-overlay pointer-auto" style="display:none;">
       <div class="chibi-panel pause-card">
         <div class="pause-title">TẠM DỪNG CUỘC ĐUA</div>
-        <div class="pause-sub">SUNSET COASTAL BAY GRAND PRIX</div>
+        <div class="pause-sub">${RACE_TRACKS[track.trackId].bannerTitle}</div>
         <div class="pause-actions">
           <button id="race-btn-resume" class="chibi-btn play-btn pause-btn">▶ TIẾP TỤC ĐUA</button>
           <button id="race-btn-restart" class="chibi-btn secondary-btn pause-btn">↻ ĐUA LẠI TỪ ĐẦU</button>
@@ -384,15 +384,17 @@ export function createRaceHUD(
 export function renderRaceEndScreen(
   root: HTMLElement,
   cars: RaceCarEntity[],
+  trackId: RaceTrackId,
   onPlayAgain: () => void,
   onBackToMenu: () => void
 ) {
+  const trackMeta = RACE_TRACKS[trackId];
   const sorted = [...cars].sort((a, b) => a.rank - b.rank);
   const player = sorted.find((c) => c.isPlayer)!;
   const medal = player.rank === 1 ? '🏆' : player.rank === 2 ? '🥈' : player.rank === 3 ? '🥉' : '🏁';
   const headline =
     player.rank === 1
-      ? 'VÔ ĐỊCH VỊNH HOÀNG HÔN!'
+      ? `VÔ ĐỊCH ${trackMeta.shortName}!`
       : player.rank <= 3
       ? `LÊN BỤC VINH QUANG HẠNG #${player.rank}!`
       : `HOÀN THÀNH CHẶNG ĐUA (#${player.rank})`;
@@ -401,8 +403,8 @@ export function renderRaceEndScreen(
     <div class="end-overlay pointer-auto">
       <div class="chibi-panel end-card">
         <div style="text-align: center;">
-          <div style="font-size: 0.85rem; font-weight: 800; color: #ffbe0b; letter-spacing: 1.5px;">
-            ☀ SUNSET COASTAL BAY GRAND PRIX
+          <div style="font-size: 0.85rem; font-weight: 800; color: ${trackMeta.accentColor}; letter-spacing: 1.5px;">
+            ${trackMeta.bannerTitle}
           </div>
           <div class="game-title" style="font-size: 2.1rem; margin-top: 4px;">
             ${medal} ${headline}

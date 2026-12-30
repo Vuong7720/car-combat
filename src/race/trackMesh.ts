@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RACE_TRACKS } from './raceConstants';
 import { RaceTrackSpline } from './trackSpline';
 import { createBoostPadMaterial, createNeonStripMaterial } from './shaders/trackFxShader';
 
@@ -68,7 +69,7 @@ function createAsphaltTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createKerbTexture(): THREE.CanvasTexture {
+function createKerbTexture(isCyber: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 256;
@@ -76,7 +77,9 @@ function createKerbTexture(): THREE.CanvasTexture {
   const stripes = 4;
   const h = 256 / stripes;
   for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#ef233c' : '#f8fafc';
+    ctx.fillStyle = isCyber
+      ? i % 2 === 0 ? '#00f5d4' : '#ff2a85'
+      : i % 2 === 0 ? '#ef233c' : '#f8fafc';
     ctx.fillRect(0, i * h, 64, h);
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -86,25 +89,24 @@ function createKerbTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createBarrierTexture(): THREE.CanvasTexture {
+function createBarrierTexture(isCyber: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
-  // Metallic guardrail base
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = isCyber ? '#1e293b' : '#cbd5e1';
   ctx.fillRect(0, 0, 256, 128);
 
-  // Dark corrugated shadow lines
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = isCyber ? '#0f172a' : '#64748b';
   ctx.fillRect(0, 0, 256, 14);
   ctx.fillRect(0, 56, 256, 16);
   ctx.fillRect(0, 114, 256, 14);
 
-  // High-visibility safety chevrons / reflective orange-white stripe
   for (let x = 0; x < 256; x += 64) {
-    ctx.fillStyle = (x / 64) % 2 === 0 ? '#ff6b35' : '#ffffff';
+    ctx.fillStyle = isCyber
+      ? (x / 64) % 2 === 0 ? '#00f5d4' : '#a855f7'
+      : (x / 64) % 2 === 0 ? '#ff6b35' : '#ffffff';
     ctx.fillRect(x, 22, 64, 28);
   }
 
@@ -162,29 +164,29 @@ function createChevronTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createBannerTexture(): THREE.CanvasTexture {
+function createBannerTexture(title: string, isCyber: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 1024, 0);
-  grad.addColorStop(0, '#0f172a');
-  grad.addColorStop(0.5, '#1e293b');
-  grad.addColorStop(1, '#0f172a');
+  grad.addColorStop(0, isCyber ? '#09071a' : '#0f172a');
+  grad.addColorStop(0.5, isCyber ? '#1e1038' : '#1e293b');
+  grad.addColorStop(1, isCyber ? '#09071a' : '#0f172a');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 160);
 
-  ctx.fillStyle = '#ff9f1c';
+  ctx.fillStyle = isCyber ? '#ff2a85' : '#ff9f1c';
   ctx.fillRect(0, 0, 1024, 12);
   ctx.fillStyle = '#00f5d4';
   ctx.fillRect(0, 148, 1024, 12);
 
-  ctx.font = '900 66px Fredoka, sans-serif';
+  ctx.font = '900 62px Fredoka, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffe066';
-  ctx.fillText('☀ SUNSET COASTAL BAY GP 🏁', 512, 82);
+  ctx.fillStyle = isCyber ? '#00f5d4' : '#ffe066';
+  ctx.fillText(title, 512, 82);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -421,8 +423,10 @@ function buildContinuousTunnelVault(track: RaceTrackSpline): THREE.BufferGeometr
 
 export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals {
   const group = new THREE.Group();
+  const isCyber = track.trackId === 'neon_canyon';
+  const trackMeta = RACE_TRACKS[track.trackId];
   const boostMat = createBoostPadMaterial();
-  const neonMat = createNeonStripMaterial('#00f5d4', '#ff9f1c');
+  const neonMat = createNeonStripMaterial('#00f5d4', isCyber ? '#ff2a85' : '#ff9f1c');
 
   // 1. Main Asphalt Road Surface (Verified upward-facing normals!)
   const asphaltTex = createAsphaltTexture();
@@ -436,17 +440,20 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   );
   const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
-    roughness: 0.68,
-    metalness: 0.14,
+    roughness: isCyber ? 0.36 : 0.68,
+    metalness: isCyber ? 0.32 : 0.14,
   });
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
 
-  // 2. Bold Red & White 3D Kerbs on both sides
-  const kerbTex = createKerbTexture();
+  // 2. Bold 3D Kerbs on both sides
+  const kerbTex = createKerbTexture(isCyber);
   const kerbMat = new THREE.MeshStandardMaterial({
     map: kerbTex,
+    emissive: isCyber ? '#ffffff' : '#000000',
+    emissiveMap: isCyber ? kerbTex : null,
+    emissiveIntensity: isCyber ? 0.55 : 0,
     roughness: 0.52,
     metalness: 0.08,
   });
@@ -473,9 +480,12 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   group.add(leftKerb, rightKerb);
 
   // 3. Solid 3D Guardrail Barrier Walls along 100% of track perimeter!
-  const barrierTex = createBarrierTexture();
+  const barrierTex = createBarrierTexture(isCyber);
   const barrierMat = new THREE.MeshStandardMaterial({
     map: barrierTex,
+    emissive: isCyber ? '#ffffff' : '#000000',
+    emissiveMap: isCyber ? barrierTex : null,
+    emissiveIntensity: isCyber ? 0.38 : 0,
     roughness: 0.44,
     metalness: 0.48,
   });
@@ -501,7 +511,7 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
     roughness: 0.35,
     metalness: 0.72,
   });
-  const lampGlowMat = new THREE.MeshBasicMaterial({ color: '#ffe599' });
+  const lampGlowMat = new THREE.MeshBasicMaterial({ color: isCyber ? '#00f5d4' : '#ffe599' });
   const lampPoleGeo = new THREE.CylinderGeometry(0.16, 0.24, 7.6, 6);
   lampPoleGeo.translate(0, 3.8, 0);
   const lampHeadGeo = new THREE.BoxGeometry(1.5, 0.32, 0.65);
@@ -548,7 +558,9 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
     metalness: 0.22,
   });
   const bridgeAccentMat = new THREE.MeshStandardMaterial({
-    color: '#e63946',
+    color: isCyber ? '#a855f7' : '#e63946',
+    emissive: isCyber ? '#ff2a85' : '#000000',
+    emissiveIntensity: isCyber ? 0.55 : 0,
     roughness: 0.38,
     metalness: 0.55,
   });
@@ -679,7 +691,7 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   crossbar.castShadow = true;
   startGroup.add(crossbar);
 
-  const bannerTex = createBannerTexture();
+  const bannerTex = createBannerTexture(trackMeta.bannerTitle, isCyber);
   const bannerMat = new THREE.MeshBasicMaterial({ map: bannerTex });
   const bannerFront = new THREE.Mesh(new THREE.PlaneGeometry(28.5, 3.0), bannerMat);
   bannerFront.position.set(0, 14.5, -1.36);

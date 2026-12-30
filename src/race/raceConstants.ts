@@ -1,5 +1,39 @@
 import { CarTypeId } from '../config/constants';
-import { RaceCarSpec, RaceItemId } from './raceTypes';
+import { RaceCarSpec, RaceItemId, RaceTrackId } from './raceTypes';
+
+export interface RaceTrackCatalogEntry {
+  id: RaceTrackId;
+  name: string;
+  shortName: string;
+  bannerTitle: string;
+  icon: string;
+  subtitle: string;
+  lengthLabel: string;
+  accentColor: string;
+}
+
+export const RACE_TRACKS: Record<RaceTrackId, RaceTrackCatalogEntry> = {
+  sunset_bay: {
+    id: 'sunset_bay',
+    name: 'Vịnh Hoàng Hôn',
+    shortName: 'VỊNH HOÀNG HÔN',
+    bannerTitle: '☀ SUNSET COASTAL BAY GP 🏁',
+    icon: '☀',
+    subtitle: '2.0 km • Biển & Cầu Vượt',
+    lengthLabel: '2.0 km',
+    accentColor: '#ffbe0b',
+  },
+  neon_canyon: {
+    id: 'neon_canyon',
+    name: 'Hẻm Núi Neon',
+    shortName: 'HẺM NÚI NEON',
+    bannerTitle: '🌃 NEON CYBER CANYON GP ⚡',
+    icon: '🌃',
+    subtitle: '2.2 km • Đêm Cyberpunk & Cầu Laser',
+    lengthLabel: '2.2 km',
+    accentColor: '#00f5d4',
+  },
+};
 
 export const RACE_CONFIG = {
   TOTAL_LAPS: 3,

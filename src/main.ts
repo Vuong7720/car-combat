@@ -14,8 +14,11 @@ import { WeaponSystem } from './game/weapons';
 import { SynthAudio } from './audio/synthAudio';
 import { MultiplayerRoom, RosterEntry, NetRole } from './net/multiplayer';
 import { createHUD, HUDController } from './ui/hud';
-import { renderEndScreen, renderExitedScreen, renderStartMenu } from './ui/menus';
+import { PlayModeType, renderEndScreen, renderExitedScreen, renderStartMenu } from './ui/menus';
 import { createTouchControls, TouchControlsController } from './ui/touchControls';
+import { createRaceHUD, RaceHUDController, renderRaceEndScreen } from './race/raceHUD';
+import { RaceManager } from './race/raceManager';
+import { createRaceTouchControls, RaceTouchController } from './race/raceTouchControls';
 import {
   exitFullscreenAndUnlock,
   isPortrait,
@@ -51,18 +54,23 @@ const match = new MatchManager(
   audio,
   floatingUI
 );
+const raceManager = new RaceManager(gfx.scene, particles, audio);
 
-type GameMode = 'menu' | 'playing' | 'ended' | 'exited';
+// Multiplayer Lobby UI state
+const initialUrlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase().slice(0, 6) || '';
+
+type GameMode = 'menu' | 'playing' | 'racing' | 'ended' | 'exited';
 let mode: GameMode = 'menu';
+let playMode: PlayModeType = initialUrlRoom.length >= 4 ? 'battle' : 'race';
 let selectedCar: CarTypeId = 'buggy';
 let playerName = localStorage.getItem('apex_player_name') || 'TAY ĐUA 01';
 let autoAim = true;
 let paused = false;
 let hud: HUDController | null = null;
+let raceHud: RaceHUDController | null = null;
 let touchControls: TouchControlsController | null = null;
+let raceTouchControls: RaceTouchController | null = null;
 
-// Multiplayer Lobby UI state
-const initialUrlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase().slice(0, 6) || '';
 let mpModalOpen = initialUrlRoom.length >= 4;
 let joinCodePrefill = initialUrlRoom;
 let lobbyStatus = '';
@@ -127,15 +135,30 @@ function setPreviewCar(type: CarTypeId) {
   }
   const spec = CAR_SPECS[type];
   previewRig = buildChibiCar(type, spec.defaultColor, spec.accentColor, '01');
+  previewRig.turretGroup.visible = playMode === 'battle';
   previewRig.root.position.set(0, 0, 0);
   previewRig.root.scale.setScalar(1.38);
   gfx.scene.add(previewRig.root);
 }
 
+function setWorldVisibility(world: 'battle' | 'race') {
+  const isRaceWorld = world === 'race';
+  arena.group.visible = !isRaceWorld;
+  props.group.visible = !isRaceWorld;
+  raceManager.setVisible(isRaceWorld);
+  gfx.setEnvironmentMode(world);
+}
+
 function setPausedState(nextPaused: boolean) {
-  if (mode !== 'playing' || !hud) return;
-  paused = nextPaused;
-  hud.setPaused(paused);
+  if (mode === 'playing' && hud) {
+    paused = nextPaused;
+    hud.setPaused(paused);
+  } else if (mode === 'racing' && raceHud) {
+    paused = nextPaused;
+    raceHud.setPaused(paused);
+  } else {
+    return;
+  }
   if (paused) {
     keys.clear();
     mouseDown = false;
@@ -154,8 +177,15 @@ function exitGame() {
     touchControls.destroy();
     touchControls = null;
   }
+  if (raceTouchControls) {
+    raceTouchControls.destroy();
+    raceTouchControls = null;
+  }
   hud = null;
+  raceHud = null;
   match.cleanup();
+  raceManager.cleanup();
+  setWorldVisibility('battle');
   exitFullscreenAndUnlock();
   try {
     window.close();
@@ -171,6 +201,7 @@ function renderCurrentStartMenu() {
   renderStartMenu(
     uiRoot,
     {
+      playMode,
       selectedCar,
       playerName,
       mpModalOpen,
@@ -183,6 +214,11 @@ function renderCurrentStartMenu() {
       lobbyError,
     },
     {
+      onSelectPlayMode: (nextPlayMode) => {
+        playMode = nextPlayMode;
+        if (previewRig) previewRig.turretGroup.visible = playMode === 'battle';
+        renderCurrentStartMenu();
+      },
       onSelectCar: (id) => {
         selectedCar = id;
         setPreviewCar(id);
@@ -202,6 +238,11 @@ function renderCurrentStartMenu() {
         mp.leaveRoom(true);
         mpModalOpen = false;
         startSoloGame();
+      },
+      onStartRace: () => {
+        mp.leaveRoom(true);
+        mpModalOpen = false;
+        startRaceGame();
       },
       onOpenMultiplayer: () => {
         mpModalOpen = true;
@@ -292,13 +333,92 @@ function showMenu() {
     touchControls.destroy();
     touchControls = null;
   }
+  if (raceTouchControls) {
+    raceTouchControls.destroy();
+    raceTouchControls = null;
+  }
   hud = null;
+  raceHud = null;
   match.cleanup();
+  raceManager.cleanup();
+  setWorldVisibility('battle');
   setPreviewCar(selectedCar);
   renderCurrentStartMenu();
 }
 
+function startRaceGame() {
+  audio.unlock();
+  paused = false;
+  const touch = isTouchDevice();
+  if (touch) {
+    if (isStandalonePWA()) {
+      lockLandscapeOnly();
+    } else {
+      requestFullscreenAndLandscape();
+    }
+  }
+  if (previewRig) {
+    gfx.scene.remove(previewRig.root);
+    previewRig = null;
+  }
+  if (touchControls) {
+    touchControls.destroy();
+    touchControls = null;
+  }
+  if (raceTouchControls) {
+    raceTouchControls.destroy();
+    raceTouchControls = null;
+  }
+  hud = null;
+  match.cleanup();
+  setWorldVisibility('race');
+  mode = 'racing';
+
+  raceHud = createRaceHUD(uiRoot, raceManager.track, {
+    onToggleMute: () => audio.toggleMute(),
+    onToggleFullscreen: toggleFullscreen,
+    onTogglePause: () => setPausedState(!paused),
+    onRestart: () => startRaceGame(),
+    onBackToMenu: () => showMenu(),
+    onExitGame: () => exitGame(),
+    onToggleQuality: () => {
+      const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
+      gfx.setQuality(next);
+      return next;
+    },
+    initialQuality: gfx.getQuality(),
+    isTouch: touch,
+  });
+
+  if (touch) {
+    raceTouchControls = createRaceTouchControls(uiRoot);
+  }
+  raceManager.startRace(selectedCar, playerName || 'TAY ĐUA 01');
+}
+
+function endRaceGame() {
+  mode = 'ended';
+  paused = false;
+  if (raceTouchControls) {
+    raceTouchControls.destroy();
+    raceTouchControls = null;
+  }
+  renderRaceEndScreen(
+    uiRoot,
+    raceManager.cars,
+    () => startRaceGame(),
+    () => showMenu()
+  );
+}
+
 function prepareMatchHUD() {
+  setWorldVisibility('battle');
+  raceManager.cleanup();
+  raceHud = null;
+  if (raceTouchControls) {
+    raceTouchControls.destroy();
+    raceTouchControls = null;
+  }
   audio.unlock();
   paused = false;
   const touch = isTouchDevice();
@@ -406,7 +526,7 @@ const aimPoint = new THREE.Vector3();
 
 window.addEventListener('keydown', (e) => {
   const code = e.code;
-  if (code === 'Escape' && mode === 'playing') {
+  if (code === 'Escape' && (mode === 'playing' || mode === 'racing')) {
     setPausedState(!paused);
     return;
   }
@@ -416,6 +536,13 @@ window.addEventListener('keydown', (e) => {
     if (code === 'Digit1' || code === 'KeyQ') match.pickPlayerUpgradeByIndex(0, hud);
     if (code === 'Digit2' || code === 'KeyE') match.pickPlayerUpgradeByIndex(1, hud);
     if (code === 'Digit3' || code === 'KeyR') match.pickPlayerUpgradeByIndex(2, hud);
+  } else if (mode === 'racing' && raceManager.player) {
+    if (code === 'Space' || code === 'KeyE') {
+      raceManager.player.itemUseQueued = true;
+    }
+    if (code === 'KeyR') {
+      raceManager.resetPlayerToTrack();
+    }
   }
 });
 
@@ -538,6 +665,46 @@ function animate(now: number) {
       gfx.camera.updateProjectionMatrix();
     }
     gfx.updateShadowTarget(camLook.x, camLook.z);
+  } else if (mode === 'racing' && raceHud) {
+    if (paused || (isTouchDevice() && isPortrait())) {
+      gfx.renderFrame();
+      return;
+    }
+
+    const touch = isTouchDevice();
+    let throttle = keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0;
+    let brake = keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0;
+    let steer = 0;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) steer -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) steer += 1;
+    let drift = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const rearView = keys.has('KeyC');
+
+    if (touch && raceTouchControls) {
+      const rt = raceTouchControls.getInput();
+      throttle = 1; // Auto-accelerate on mobile
+      steer = rt.steer;
+      drift = rt.drift;
+      if (rt.useItem) raceManager.player.itemUseQueued = true;
+    }
+
+    raceManager.player.input.throttle = throttle;
+    raceManager.player.input.brake = brake;
+    raceManager.player.input.steer = steer;
+    raceManager.player.input.drift = drift;
+    raceManager.player.input.rearView = rearView;
+
+    raceManager.update(dt, raceHud, gfx.camera, endRaceGame);
+
+    if (raceTouchControls) {
+      raceTouchControls.updateItemVisual(
+        raceManager.player.heldItem,
+        raceManager.player.heldCharges,
+        raceManager.player.driftTier
+      );
+    }
+
+    gfx.updateShadowTarget(raceManager.player.x, raceManager.player.z);
   } else if (mode === 'ended') {
     menuElapsed += dt;
     props.update(dt, menuElapsed);

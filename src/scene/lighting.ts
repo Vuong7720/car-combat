@@ -16,6 +16,7 @@ export interface SceneGraphics {
   sunLight: THREE.DirectionalLight;
   renderFrame: () => void;
   updateShadowTarget: (x: number, z: number) => void;
+  setEnvironmentMode: (mode: 'battle' | 'race') => void;
   setQuality: (quality: GraphicsQuality) => void;
   getQuality: () => GraphicsQuality;
   resize: () => void;
@@ -46,6 +47,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   scene.background = new THREE.Color('#091122');
   scene.fog = new THREE.FogExp2('#101c33', 0.00135);
 
+  let battleHdrBg: THREE.Texture | null = null;
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   new RGBELoader().load('/assets/hdr/sunset_stadium.hdr', (hdrTex) => {
@@ -53,6 +55,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     const envRT = pmrem.fromEquirectangular(hdrTex);
     scene.environment = envRT.texture;
     scene.environmentIntensity = 0.72;
+    battleHdrBg = hdrTex;
     scene.background = hdrTex;
     scene.backgroundBlurriness = 0.06;
     scene.backgroundIntensity = 0.68;
@@ -115,9 +118,51 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
 
+  let envMode: 'battle' | 'race' = 'battle';
+
+  const setEnvironmentMode = (nextMode: 'battle' | 'race') => {
+    envMode = nextMode;
+    if (nextMode === 'race') {
+      camera.far = 2600;
+      camera.fov = 57;
+      camera.updateProjectionMatrix();
+      scene.fog = new THREE.FogExp2('#e88a68', 0.00042);
+      scene.background = new THREE.Color('#ff7b3b');
+      sunLight.color.set('#ffd29d');
+      sunLight.intensity = 2.9;
+      hemiLight.color.set('#ffc994');
+      hemiLight.groundColor.set('#282d52');
+      hemiLight.intensity = 0.48;
+      scene.environmentIntensity = 0.78;
+      // Direct native hardware MSAA rendering in Racing mode eliminates HalfFloat Bloom FBO bottleneck (2-3x FPS boost!)
+      useComposer = false;
+      const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    } else {
+      camera.far = 650;
+      camera.fov = 46;
+      camera.updateProjectionMatrix();
+      scene.fog = new THREE.FogExp2('#101c33', 0.00135);
+      scene.background = battleHdrBg ?? new THREE.Color('#091122');
+      sunLight.color.set('#ffebd2');
+      sunLight.intensity = 2.25;
+      hemiLight.color.set('#ffe5c2');
+      hemiLight.groundColor.set('#121e33');
+      hemiLight.intensity = 0.42;
+      scene.environmentIntensity = 0.72;
+      useComposer = !isMobile && quality === 'high';
+      applyResolution();
+    }
+  };
+
   const updateShadowTarget = (x: number, z: number) => {
     sunLight.target.position.set(x, 0, z);
-    sunLight.position.set(x + 55, 62, z + 42);
+    if (envMode === 'race') {
+      sunLight.position.set(x - 75, 58, z - 95);
+    } else {
+      sunLight.position.set(x + 55, 62, z + 42);
+    }
     sunLight.target.updateMatrixWorld();
   };
 
@@ -139,7 +184,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
 
   const setQuality = (next: GraphicsQuality) => {
     quality = next;
-    useComposer = !isMobile && quality === 'high';
+    useComposer = envMode === 'battle' && !isMobile && quality === 'high';
     applyResolution();
   };
 
@@ -165,6 +210,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     sunLight,
     renderFrame,
     updateShadowTarget,
+    setEnvironmentMode,
     setQuality,
     getQuality: () => quality,
     resize,

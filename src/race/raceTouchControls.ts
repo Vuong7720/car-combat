@@ -1,0 +1,122 @@
+import { RACE_ITEMS } from './raceConstants';
+import { RaceItemId } from './raceTypes';
+
+export interface RaceTouchInput {
+  steer: number; // -1..1
+  drift: boolean;
+  useItem: boolean;
+  brake: number;
+}
+
+export interface RaceTouchController {
+  getInput: () => RaceTouchInput;
+  updateItemVisual: (item: RaceItemId | null, charges: number, driftTier: number) => void;
+  destroy: () => void;
+}
+
+/**
+ * Ergonomic landscape mobile controls for Grand Prix Racing:
+ * - Auto-Accelerate enabled so thumbs focus on steering, drifting & item combat
+ * - Left: Large Left / Right steering pads
+ * - Right: Large DRIFT button + ITEM button displaying current item icon
+ */
+export function createRaceTouchControls(container: HTMLElement): RaceTouchController {
+  const layer = document.createElement('div');
+  layer.className = 'race-touch-layer';
+  layer.innerHTML = `
+    <div class="race-touch-left pointer-auto">
+      <button id="rt-left" class="race-touch-steer" aria-label="Rẽ trái">◀</button>
+      <button id="rt-right" class="race-touch-steer" aria-label="Rẽ phải">▶</button>
+    </div>
+
+    <div class="race-touch-right pointer-auto">
+      <button id="rt-item" class="race-touch-action item-btn" aria-label="Dùng đạo cụ">
+        <span id="rt-item-icon" class="rt-icon">✦</span>
+        <span id="rt-item-sub" class="rt-sub">ĐẠO CỤ</span>
+      </button>
+      <button id="rt-drift" class="race-touch-action drift-btn" aria-label="Drift">
+        <span class="rt-icon">🔥</span>
+        <span class="rt-sub">DRIFT</span>
+      </button>
+    </div>
+  `;
+  container.appendChild(layer);
+
+  const btnLeft = layer.querySelector('#rt-left') as HTMLButtonElement;
+  const btnRight = layer.querySelector('#rt-right') as HTMLButtonElement;
+  const btnDrift = layer.querySelector('#rt-drift') as HTMLButtonElement;
+  const btnItem = layer.querySelector('#rt-item') as HTMLButtonElement;
+  const itemIconEl = layer.querySelector('#rt-item-icon') as HTMLElement;
+  const itemSubEl = layer.querySelector('#rt-item-sub') as HTMLElement;
+
+  let leftHeld = false;
+  let rightHeld = false;
+  let driftHeld = false;
+  let itemTapped = false;
+
+  const bindHold = (el: HTMLElement, onChange: (down: boolean) => void) => {
+    const down = (e: PointerEvent) => {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('pressed');
+      onChange(true);
+    };
+    const up = (e: PointerEvent) => {
+      e.preventDefault();
+      el.classList.remove('pressed');
+      onChange(false);
+    };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    return () => {
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+  };
+
+  const unLeft = bindHold(btnLeft, (v) => (leftHeld = v));
+  const unRight = bindHold(btnRight, (v) => (rightHeld = v));
+  const unDrift = bindHold(btnDrift, (v) => (driftHeld = v));
+  const unItem = bindHold(btnItem, (v) => {
+    if (v) itemTapped = true;
+  });
+
+  const getInput = (): RaceTouchInput => {
+    const useItem = itemTapped;
+    itemTapped = false;
+    const steer = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+    return { steer, drift: driftHeld, useItem, brake: 0 };
+  };
+
+  const updateItemVisual = (item: RaceItemId | null, charges: number, driftTier: number) => {
+    if (item) {
+      const meta = RACE_ITEMS[item];
+      itemIconEl.textContent = meta.icon;
+      itemSubEl.textContent = charges > 1 ? `x${charges}` : meta.shortName;
+      btnItem.style.borderColor = meta.color;
+      btnItem.classList.add('ready');
+    } else {
+      itemIconEl.textContent = '✦';
+      itemSubEl.textContent = 'ĐẠO CỤ';
+      btnItem.style.borderColor = '';
+      btnItem.classList.remove('ready');
+    }
+    btnDrift.dataset.tier = String(driftTier);
+  };
+
+  const destroy = () => {
+    unLeft();
+    unRight();
+    unDrift();
+    unItem();
+    layer.remove();
+  };
+
+  return {
+    getInput,
+    updateItemVisual,
+    destroy,
+  };
+}

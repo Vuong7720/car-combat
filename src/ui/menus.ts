@@ -1,10 +1,14 @@
 import { CAR_SPECS, CarTypeId } from '../config/constants';
 import { CarEntity } from '../game/types';
 import { LobbyPlayer, NetRole } from '../net/multiplayer';
+import { RACE_CAR_SPECS } from '../race/raceConstants';
 import { isTouchDevice } from '../utils/mobile';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
+export type PlayModeType = 'battle' | 'race';
+
 export interface StartMenuState {
+  playMode: PlayModeType;
   selectedCar: CarTypeId;
   playerName: string;
   mpModalOpen: boolean;
@@ -18,9 +22,11 @@ export interface StartMenuState {
 }
 
 export interface StartMenuCallbacks {
+  onSelectPlayMode: (mode: PlayModeType) => void;
   onSelectCar: (id: CarTypeId) => void;
   onChangeName: (name: string) => void;
   onStartSolo: () => void;
+  onStartRace: () => void;
   onOpenMultiplayer: () => void;
   onCloseMultiplayer: () => void;
   onCreateRoom: () => void;
@@ -49,7 +55,8 @@ export function renderStartMenu(
   state: StartMenuState,
   cb: StartMenuCallbacks
 ) {
-  const { selectedCar, playerName, mpModalOpen, roomCode, joinCodePrefill, role, myId, lobbyPlayers, lobbyStatus, lobbyError } = state;
+  const { playMode, selectedCar, playerName, mpModalOpen, roomCode, joinCodePrefill, role, myId, lobbyPlayers, lobbyStatus, lobbyError } = state;
+  const isRace = playMode === 'race';
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
   const touch = isTouchDevice();
@@ -58,7 +65,11 @@ export function renderStartMenu(
   const quality = cb.getQuality();
   const inRoom = roomCode.length > 0 && (role === 'host' || role === 'client');
 
-  const controlsHint = touch
+  const controlsHint = isRace
+    ? touch
+      ? `<b>Tự động tăng ga!</b> Nút Trái/Phải để lái<br/><b>Giữ DRIFT:</b> Tích 3 tầng Mini-Turbo (Xanh → Cam → Tím)<br/><span style="color:#ffbe0b;">Ăn <b>Hộp Đạo Cụ</b> trên đường để dùng 8 kỹ năng buff & phá đối thủ!</span>`
+      : `<b>WASD / Mũi tên:</b> Ga & Lái • <b>Shift:</b> Drift tích 3 tầng Mini-Turbo<br/><b>Space:</b> Dùng Đạo Cụ • <b>C:</b> Nhìn phía sau<br/><span style="color:#ffbe0b;">Ăn <b>Hộp Đạo Cụ</b> trên đường đua Vịnh Hoàng Hôn để lật kèo!</span>`
+    : touch
     ? `<b>Kéo nửa trái:</b> Lái 360° & Drift nạp Nitro<br/><b>Giữ nút phải:</b> Nitro Lao Đâm (tăng húc, khóa súng)<br/><span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Tây/Đông</b> nộp điểm!</span>`
     : `<b>WASD / Mũi tên:</b> Lái & Drift nạp Nitro<br/><b>Space:</b> Nitro Lao Đâm (tăng húc, khóa súng) • <b>1/2/3:</b> Chọn nâng cấp<br/><span style="color:#00f5d4;">Ăn <b>Lõi (+12% DMG, -5% Tốc độ)</b> → Chạy về <b>Trạm Tây/Đông</b> nộp điểm!</span>`;
 
@@ -139,9 +150,13 @@ export function renderStartMenu(
     <div class="menu-overlay">
       <div class="menu-header">
         <div class="brand-block">
-          <div class="brand-pill">SEASON 1 • ONLINE & SOLO</div>
-          <div class="game-title">APEX BOUNTY CIRCUIT</div>
-          <div class="game-subtitle">Đấu Trường Săn Lõi Năng Lượng • Tiến Hóa Vũ Khí 3 Cấp</div>
+          <div class="brand-pill">${isRace ? 'CHẾ ĐỘ CHÍNH • GRAND PRIX 3D' : 'CHẾ ĐỘ PHỤ • ONLINE & SOLO'}</div>
+          <div class="game-title">${isRace ? 'APEX GRAND PRIX' : 'APEX BOUNTY ARENA'}</div>
+          <div class="game-subtitle">${isRace ? 'Đua Xe Quán Tính Thực • Drift Mini-Turbo • 8 Đạo Cụ Chiến Thuật' : 'Đấu Trường Săn Lõi Năng Lượng • Tiến Hóa Vũ Khí 3 Cấp'}</div>
+          <div class="mode-switcher pointer-auto">
+            <button id="btn-mode-race" class="mode-tab race-tab ${isRace ? 'active' : ''}">🏁 GRAND PRIX (CHÍNH)</button>
+            <button id="btn-mode-battle" class="mode-tab ${!isRace ? 'active' : ''}">⚔️ BATTLE ARENA</button>
+          </div>
         </div>
         <div class="header-right-bar pointer-auto">
           <div class="player-name-chip">
@@ -213,14 +228,26 @@ export function renderStartMenu(
           ${carIds
             .map((id) => {
               const c = CAR_SPECS[id];
+              const rc = RACE_CAR_SPECS[id];
               return `
                 <div class="car-card ${id === selectedCar ? 'selected' : ''}" data-car="${id}">
                   <div class="car-card-title" style="color: ${c.defaultColor}">${c.name}</div>
                   <div class="car-card-sub">${c.subtitle}</div>
-                  <div class="stat-row"><span>Máu</span><div class="stat-pips">${renderPips(c.statBars.hp)}</div></div>
-                  <div class="stat-row"><span>Tốc độ</span><div class="stat-pips">${renderPips(c.statBars.speed)}</div></div>
-                  <div class="stat-row"><span>Hỏa lực</span><div class="stat-pips">${renderPips(c.statBars.power)}</div></div>
-                  <div class="stat-row"><span>Đầm nặng</span><div class="stat-pips">${renderPips(c.statBars.weight)}</div></div>
+                  ${
+                    isRace
+                      ? `
+                        <div class="stat-row"><span>Tốc độ</span><div class="stat-pips">${renderPips(rc.statBars.speed)}</div></div>
+                        <div class="stat-row"><span>Gia tốc</span><div class="stat-pips">${renderPips(rc.statBars.accel)}</div></div>
+                        <div class="stat-row"><span>Drift</span><div class="stat-pips">${renderPips(rc.statBars.drift)}</div></div>
+                        <div class="stat-row"><span>Đầm nặng</span><div class="stat-pips">${renderPips(rc.statBars.weight)}</div></div>
+                      `
+                      : `
+                        <div class="stat-row"><span>Máu</span><div class="stat-pips">${renderPips(c.statBars.hp)}</div></div>
+                        <div class="stat-row"><span>Tốc độ</span><div class="stat-pips">${renderPips(c.statBars.speed)}</div></div>
+                        <div class="stat-row"><span>Hỏa lực</span><div class="stat-pips">${renderPips(c.statBars.power)}</div></div>
+                        <div class="stat-row"><span>Đầm nặng</span><div class="stat-pips">${renderPips(c.statBars.weight)}</div></div>
+                      `
+                  }
                 </div>
               `;
             })
@@ -229,17 +256,48 @@ export function renderStartMenu(
 
         <div class="play-cta-box pointer-auto">
           <div class="chibi-panel selected-weapon-info">
-            <div style="font-family: Fredoka, sans-serif; font-size: 0.98rem; color: #ffe066;">
-              Vũ khí: ${spec.weaponName}
-            </div>
-            <div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 3px; line-height: 1.35;">
-              ${spec.role}<br/>
-              <span style="color: #8be9fd;">${spec.weaponDesc}</span>
-            </div>
+            ${
+              isRace
+                ? `
+                  <div class="track-selector-header">
+                    <span style="font-family: Fredoka, sans-serif; font-size: 0.92rem; color: #ffbe0b;">🗺️ CHỌN ĐƯỜNG ĐUA</span>
+                    <span style="font-size: 0.72rem; color: #00f5d4; font-weight: 800;">3 VÒNG • 8 TAY ĐUA</span>
+                  </div>
+                  <div class="track-cards-row">
+                    <div class="track-mini-card active">
+                      <div class="track-mini-title">☀ Vịnh Hoàng Hôn</div>
+                      <div class="track-mini-meta">1.6 km • Biển & Cầu Vượt</div>
+                    </div>
+                    <div class="track-mini-card locked" title="Đang phát triển">
+                      <div class="track-mini-title">🌃 Hẻm Núi Neon</div>
+                      <div class="track-mini-meta">🔒 Sắp ra mắt</div>
+                    </div>
+                    <div class="track-mini-card locked" title="Đang phát triển">
+                      <div class="track-mini-title">🏔️ Đèo Tuyết Alpine</div>
+                      <div class="track-mini-meta">🔒 Sắp ra mắt</div>
+                    </div>
+                  </div>
+                `
+                : `
+                  <div style="font-family: Fredoka, sans-serif; font-size: 0.98rem; color: #ffe066;">
+                    Vũ khí: ${spec.weaponName}
+                  </div>
+                  <div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 3px; line-height: 1.35;">
+                    ${spec.role}<br/>
+                    <span style="color: #8be9fd;">${spec.weaponDesc}</span>
+                  </div>
+                `
+            }
           </div>
           <div class="mode-cta-row">
-            <button id="btn-play-solo" class="chibi-btn play-btn">▶ CHƠI ĐƠN</button>
-            <button id="btn-open-mp" class="chibi-btn mp-btn">👥 CHƠI CÙNG BẠN</button>
+            ${
+              isRace
+                ? `<button id="btn-play-race" class="chibi-btn play-btn race-play-btn" style="flex:1;">🏁 BẮT ĐẦU ĐUA — VỊNH HOÀNG HÔN</button>`
+                : `
+                  <button id="btn-play-solo" class="chibi-btn play-btn">▶ CHƠI ĐƠN</button>
+                  <button id="btn-open-mp" class="chibi-btn mp-btn">👥 CHƠI CÙNG BẠN</button>
+                `
+            }
           </div>
         </div>
       </div>
@@ -271,6 +329,9 @@ export function renderStartMenu(
     if (headerNameInput) headerNameInput.value = mpNameInput.value;
   });
 
+  root.querySelector('#btn-mode-battle')?.addEventListener('click', () => cb.onSelectPlayMode('battle'));
+  root.querySelector('#btn-mode-race')?.addEventListener('click', () => cb.onSelectPlayMode('race'));
+  root.querySelector('#btn-play-race')?.addEventListener('click', cb.onStartRace);
   root.querySelector('#btn-play-solo')?.addEventListener('click', cb.onStartSolo);
   root.querySelector('#btn-open-mp')?.addEventListener('click', cb.onOpenMultiplayer);
   root.querySelector('#btn-close-mp-modal')?.addEventListener('click', cb.onCloseMultiplayer);

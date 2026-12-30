@@ -1472,3 +1472,518 @@ body.is-touch .leaderboard-table td {
   padding: 6px 8px;
   font-size: 0.78rem;
 }
+
+
+/* ==========================================================================
+   GRAND PRIX RACING MODE — MODE SWITCHER, HUD & MOBILE CONTROLS
+   ========================================================================== */
+
+.mode-switcher {
+  display: inline-flex;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(9, 14, 26, 0.82);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  backdrop-filter: blur(10px);
+}
+
+.mode-tab {
+  font-family: 'Fredoka', 'Nunito', sans-serif;
+  font-weight: 700;
+  font-size: 0.86rem;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.mode-tab:hover {
+  color: #f8fafc;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.mode-tab.active {
+  color: #0f172a;
+  background: linear-gradient(180deg, #38bdf8 0%, #00f5d4 100%);
+  box-shadow: 0 4px 14px rgba(0, 245, 212, 0.35);
+}
+
+.mode-tab.race-tab.active {
+  color: #0f172a;
+  background: linear-gradient(180deg, #ffe066 0%, #ff9f1c 100%);
+  box-shadow: 0 4px 16px rgba(255, 159, 28, 0.45);
+}
+
+.race-play-btn {
+  background: linear-gradient(180deg, #ffe066 0%, #ff9f1c 100%) !important;
+  color: #0f172a !important;
+  border: 2px solid #fffbeb !important;
+}
+
+/* Racing HUD Layout */
+.race-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  padding: 16px 20px;
+}
+
+.race-top-left {
+  position: absolute;
+  top: 16px;
+  left: 20px;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.race-rank-card {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 8px 16px;
+}
+
+.race-rank-val {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 2.35rem;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.race-rank-suf {
+  font-size: 1rem;
+  margin-left: 2px;
+}
+
+.race-rank-total {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1rem;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.race-lap-card {
+  padding: 7px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.race-lap-label {
+  font-size: 0.65rem;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  color: #8be9fd;
+}
+
+.race-lap-val {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.race-timer-val {
+  font-family: monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #ffe066;
+}
+
+/* Item Roulette Slot */
+.race-top-center {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.race-item-slot {
+  position: relative;
+  width: 106px;
+  height: 100px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-width: 2.5px;
+  transition: transform 0.15s ease, border-color 0.2s ease;
+}
+
+.race-item-slot.spinning {
+  animation: raceSlotPulse 0.18s infinite alternate;
+}
+
+@keyframes raceSlotPulse {
+  from { transform: scale(0.96); }
+  to { transform: scale(1.06); }
+}
+
+.race-item-icon {
+  font-size: 2.45rem;
+  line-height: 1;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55));
+}
+
+.race-item-name {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+}
+
+.race-item-charges {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  background: #ff9f1c;
+  color: #0f172a;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.82rem;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+}
+
+.race-item-key {
+  position: absolute;
+  bottom: -10px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 6px;
+}
+
+/* Top Right Controls + Minimap */
+.race-top-right {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.race-btn-row {
+  display: flex;
+  gap: 6px;
+}
+
+.race-minimap-wrap {
+  padding: 6px;
+  border-radius: 16px;
+}
+
+/* Countdown, Banner & Warnings */
+.race-countdown {
+  position: absolute;
+  top: 36%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 5.5rem;
+  font-weight: 900;
+  color: #ffe066;
+  text-shadow: 0 6px 0 #9a3412, 0 14px 36px rgba(0, 0, 0, 0.65);
+  letter-spacing: 3px;
+}
+
+.race-countdown.go {
+  color: #00f5d4;
+  text-shadow: 0 6px 0 #0f766e, 0 14px 40px rgba(0, 245, 212, 0.55);
+}
+
+.race-banner {
+  position: absolute;
+  top: 140px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.35rem;
+  font-weight: 900;
+  padding: 8px 22px;
+  border-radius: 999px;
+  background: rgba(9, 14, 26, 0.85);
+  border: 2px solid currentColor;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+
+.race-wrongway {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 2rem;
+  font-weight: 900;
+  color: #ff3b5c;
+  background: rgba(15, 23, 42, 0.88);
+  border: 2.5px solid #ff3b5c;
+  padding: 8px 24px;
+  border-radius: 16px;
+  animation: raceSlotPulse 0.25s infinite alternate;
+}
+
+.race-lockwarn {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1rem;
+  font-weight: 900;
+  color: #ffffff;
+  background: rgba(239, 68, 68, 0.92);
+  border: 2px solid #fecaca;
+  padding: 7px 18px;
+  border-radius: 999px;
+  animation: raceSlotPulse 0.16s infinite alternate;
+}
+
+/* Bottom Right Speedometer */
+.race-bottom-right {
+  position: absolute;
+  bottom: 18px;
+  right: 20px;
+}
+
+.race-bottom-right.mobile-offset {
+  bottom: auto;
+  top: 176px;
+  right: 20px;
+}
+
+.race-speed-card {
+  padding: 10px 16px;
+  min-width: 196px;
+}
+
+.race-speed-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.race-speed-val {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 2.25rem;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.race-speed-unit {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #38bdf8;
+}
+
+.race-drift-bar-bg {
+  width: 100%;
+  height: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.race-drift-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  transition: width 0.05s linear;
+}
+
+.race-drift-label {
+  font-size: 0.65rem;
+  color: #94a3b8;
+  margin-top: 5px;
+  text-align: right;
+}
+
+/* Speedlines Boost Overlay */
+.race-speedlines {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 245, 212, 0) 56%,
+    rgba(255, 190, 11, 0.14) 84%,
+    rgba(0, 245, 212, 0.28) 100%
+  );
+}
+
+.race-speedlines.active {
+  opacity: 1;
+}
+
+/* Mobile Racing Touch Controls */
+.race-touch-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.race-touch-left {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  display: flex;
+  gap: 14px;
+}
+
+.race-touch-steer {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(56, 189, 248, 0.75);
+  background: rgba(15, 23, 42, 0.76);
+  color: #ffffff;
+  font-size: 1.9rem;
+  backdrop-filter: blur(8px);
+}
+
+.race-touch-steer.pressed {
+  background: rgba(56, 189, 248, 0.45);
+  transform: scale(0.94);
+}
+
+.race-touch-right {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+}
+
+.race-touch-action {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 190, 11, 0.75);
+  background: rgba(15, 23, 42, 0.8);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  backdrop-filter: blur(8px);
+}
+
+.race-touch-action .rt-icon {
+  font-size: 1.65rem;
+  line-height: 1;
+}
+
+.race-touch-action .rt-sub {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.race-touch-action.pressed {
+  transform: scale(0.93);
+  filter: brightness(1.2);
+}
+
+.race-touch-action.item-btn.ready {
+  background: rgba(30, 41, 59, 0.92);
+  box-shadow: 0 0 18px rgba(255, 190, 11, 0.45);
+}
+
+.race-touch-action.drift-btn[data-tier='1'] {
+  border-color: #38bdf8;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.65);
+}
+
+.race-touch-action.drift-btn[data-tier='2'] {
+  border-color: #ff9f1c;
+  box-shadow: 0 0 18px rgba(255, 159, 28, 0.75);
+}
+
+.race-touch-action.drift-btn[data-tier='3'] {
+  border-color: #c084fc;
+  box-shadow: 0 0 22px rgba(192, 132, 252, 0.85);
+}
+
+
+/* Track Selector Cards in Grand Prix Main Menu */
+.track-selector-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.track-cards-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.track-mini-card {
+  min-width: 0;
+  padding: 6px 7px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.track-mini-card.active {
+  border-color: #ffbe0b;
+  background: linear-gradient(180deg, rgba(255, 190, 11, 0.18) 0%, rgba(15, 23, 42, 0.9) 100%);
+  box-shadow: 0 0 12px rgba(255, 190, 11, 0.25);
+}
+
+.track-mini-card.locked {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.track-mini-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-mini-meta {
+  font-size: 0.65rem;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+
+/* Performance: Disable expensive backdrop-filter blur on live Racing HUD panels over WebGL canvas */
+.race-hud .chibi-panel {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: linear-gradient(180deg, rgba(13, 21, 38, 0.90) 0%, rgba(8, 13, 25, 0.95) 100%);
+}

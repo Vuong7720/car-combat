@@ -1,0 +1,548 @@
+import * as THREE from 'three';
+import { SynthAudio } from '../audio/synthAudio';
+import { BOT_PROFILES, CAR_SPECS, CarTypeId } from '../config/constants';
+import { buildChibiCar } from '../models/chibiCars';
+import { ParticleSystem } from '../scene/particles';
+import { updateRaceAI } from './raceAI';
+import { RACE_CAR_SPECS, RACE_CONFIG, RACE_ITEMS } from './raceConstants';
+import { createSunsetBayEnvironment, RaceEnvironmentVisuals } from './environment';
+import { RaceHUDController } from './raceHUD';
+import { RaceItemSystem } from './raceItems';
+import { stepRacePhysics } from './racePhysics';
+import { createRaceTrackVisuals, RaceTrackVisuals } from './trackMesh';
+import { RaceTrackSpline } from './trackSpline';
+import { RaceCarEntity } from './raceTypes';
+
+export class RaceManager {
+  readonly worldGroup = new THREE.Group();
+  readonly track: RaceTrackSpline;
+  private trackVisuals: RaceTrackVisuals;
+  private envVisuals: RaceEnvironmentVisuals;
+  private itemSystem: RaceItemSystem;
+
+  cars: RaceCarEntity[] = [];
+  player!: RaceCarEntity;
+
+  raceElapsed = 0;
+  countdownTimer = 0;
+  raceStarted = false;
+  raceFinished = false;
+  finishDelayTimer = 0;
+  screenShake = 0;
+
+  private lastCountdownStage = -1;
+  private camPosSmooth = new THREE.Vector3();
+  private camLookSmooth = new THREE.Vector3();
+  private camDesiredPos = new THREE.Vector3();
+  private camDesiredLook = new THREE.Vector3();
+  private camYawSmooth = 0;
+  private camInitialized = false;
+  private fireworkTimer = 0;
+  private wallScrapeFxCooldown = 0;
+
+  constructor(
+    private scene: THREE.Scene,
+    private particles: ParticleSystem,
+    private audio: SynthAudio
+  ) {
+    this.track = new RaceTrackSpline(560);
+    this.trackVisuals = createRaceTrackVisuals(this.track);
+    this.envVisuals = createSunsetBayEnvironment(this.track);
+    this.itemSystem = new RaceItemSystem(this.track);
+
+    this.worldGroup.add(this.envVisuals.group);
+    this.worldGroup.add(this.trackVisuals.group);
+    this.worldGroup.add(this.itemSystem.group);
+    this.worldGroup.visible = false;
+    this.scene.add(this.worldGroup);
+  }
+
+  setVisible(visible: boolean) {
+    this.worldGroup.visible = visible;
+  }
+
+  startRace(playerCarType: CarTypeId, playerName: string) {
+    this.cleanupCars();
+    this.itemSystem.reset();
+    this.worldGroup.visible = true;
+
+    this.raceElapsed = 0;
+    this.countdownTimer = RACE_CONFIG.COUNTDOWN_SECONDS;
+    this.raceStarted = false;
+    this.raceFinished = false;
+    this.finishDelayTimer = 0;
+    this.screenShake = 0;
+    this.lastCountdownStage = -1;
+    this.camInitialized = false;
+    this.fireworkTimer = 0;
+    this.trackVisuals.setStartLights(0, false);
+
+    const carTypes: CarTypeId[] = ['buggy', 'rc', 'monster', 'tank'];
+
+    // Build 8-car starting grid (2 columns x 4 rows right behind Start/Finish line)
+    // Player starts in P6 for exciting overtakes right off the line!
+    const roster: {
+      id: string;
+      name: string;
+      isPlayer: boolean;
+      carType: CarTypeId;
+      color: string;
+      accent: string;
+      numberStr: string;
+    }[] = [];
+
+    for (let i = 0; i < 7; i++) {
+      const bot = BOT_PROFILES[i];
+      const ct = carTypes[i % carTypes.length];
+      roster.push({
+        id: `race_bot_${i}`,
+        name: bot.name,
+        isPlayer: false,
+        carType: ct,
+        color: bot.color,
+        accent: bot.accent,
+        numberStr: bot.number,
+      });
+    }
+
+    const pSpec = CAR_SPECS[playerCarType];
+    roster.splice(5, 0, {
+      id: 'race_player',
+      name: playerName || 'TAY ĐUA 01',
+      isPlayer: true,
+      carType: playerCarType,
+      color: pSpec.defaultColor,
+      accent: pSpec.accentColor,
+      numberStr: '01',
+    });
+
+    roster.forEach((entry, gridIdx) => {
+      const row = Math.floor(gridIdx / 2);
+      const col = gridIdx % 2 === 0 ? -1 : 1;
+      const distBehind = 8 + row * 9.5;
+      const startT = ((1 - distBehind / this.track.totalLength) % 1 + 1) % 1;
+      const lateral = col * 4.4;
+      const pos = this.track.getWorldPoint(startT, lateral);
+      const sample = this.track.getSampleAtT(startT);
+      const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
+
+      const rig = buildChibiCar(entry.carType, entry.color, entry.accent, entry.numberStr);
+      // Pure racing silhouette: hide battle weapon turret
+      rig.turretGroup.visible = false;
+      rig.root.position.copy(pos);
+      rig.bodyGroup.rotation.y = yaw;
+      this.worldGroup.add(rig.root);
+
+      const car: RaceCarEntity = {
+        id: entry.id,
+        name: entry.name,
+        isPlayer: entry.isPlayer,
+        carType: entry.carType,
+        spec: CAR_SPECS[entry.carType],
+        raceSpec: RACE_CAR_SPECS[entry.carType],
+        color: entry.color,
+        accentColor: entry.accent,
+        numberStr: entry.numberStr,
+
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        speed: 0,
+        lateralVel: 0,
+        yaw,
+        yawVel: 0,
+        steerAngle: 0,
+        pitch: 0,
+        roll: 0,
+        suspPitch: 0,
+        suspRoll: 0,
+        steerVisual: 0,
+        airborne: false,
+        hopOffset: 0,
+        hopVel: 0,
+
+        driftDir: 0,
+        driftCharge: 0,
+        driftTier: 0,
+
+        boostTimer: 0,
+        boostPower: 0,
+        starTimer: 0,
+        shieldTimer: 0,
+        spinTimer: 0,
+        spinAngle: 0,
+        shrinkTimer: 0,
+        hitFlashTimer: 0,
+        offRoad: false,
+        invulnTimer: 0,
+
+        splineIdx: sample.index,
+        splineT: startT,
+        lateralOffset: lateral,
+        lap: 1,
+        checkpointMask: 0,
+        totalProgress: startT - 1,
+        rank: gridIdx + 1,
+        finished: false,
+        finishTime: 0,
+        wrongWay: false,
+        wrongWayTimer: 0,
+        lastBoostPadTime: -10,
+
+        heldItem: null,
+        heldCharges: 0,
+        rouletteTimer: 0,
+        rouletteDisplay: null,
+        itemUseQueued: false,
+        lockedByWarning: 0,
+
+        aiLaneOffset: lateral,
+        aiTargetLaneOffset: lateral,
+        aiLaneTimer: 1.5 + Math.random() * 2,
+        aiAggression: 0.4 + Math.random() * 0.5,
+        aiItemDelay: 1.2 + Math.random() * 1.5,
+        aiSkill: 0.93 + (gridIdx % 4) * 0.032,
+
+        input: {
+          throttle: 0,
+          brake: 0,
+          steer: 0,
+          drift: false,
+          useItem: false,
+          rearView: false,
+        },
+        rig,
+      };
+
+      this.itemSystem.attachCarVisuals(car);
+      this.cars.push(car);
+      if (car.isPlayer) this.player = car;
+    });
+  }
+
+  update(
+    dt: number,
+    hud: RaceHUDController,
+    camera: THREE.PerspectiveCamera,
+    onFinishCallback: () => void
+  ) {
+    const nowTime = performance.now() * 0.001;
+    this.trackVisuals.update(nowTime);
+    this.particles.update(dt);
+    this.screenShake = Math.max(0, this.screenShake - dt * 2.8);
+    this.wallScrapeFxCooldown = Math.max(0, this.wallScrapeFxCooldown - dt);
+
+    // 1. Countdown 3 - 2 - 1 - GO!
+    let countdownText = '';
+    if (!this.raceStarted) {
+      this.countdownTimer -= dt;
+      if (this.countdownTimer > 2.4) {
+        countdownText = '3';
+        if (this.lastCountdownStage !== 3) {
+          this.lastCountdownStage = 3;
+          this.trackVisuals.setStartLights(2, false);
+          this.audio.playCountdownBeep(false);
+        }
+      } else if (this.countdownTimer > 1.4) {
+        countdownText = '2';
+        if (this.lastCountdownStage !== 2) {
+          this.lastCountdownStage = 2;
+          this.trackVisuals.setStartLights(4, false);
+          this.audio.playCountdownBeep(false);
+        }
+      } else if (this.countdownTimer > 0.4) {
+        countdownText = '1';
+        if (this.lastCountdownStage !== 1) {
+          this.lastCountdownStage = 1;
+          this.trackVisuals.setStartLights(5, false);
+          this.audio.playCountdownBeep(false);
+        }
+      } else {
+        this.raceStarted = true;
+        countdownText = 'GO!';
+        this.trackVisuals.setStartLights(5, true);
+        this.audio.playCountdownBeep(true);
+        hud.showBanner('🏁 XUẤT PHÁT!', '#00f5d4', 1.4);
+      }
+    } else {
+      this.raceElapsed += dt;
+      if (this.raceElapsed < 0.75) {
+        countdownText = 'GO!';
+      }
+    }
+
+    // 2. AI Drivers
+    if (this.raceStarted) {
+      updateRaceAI(
+        this.cars,
+        this.cars,
+        this.player,
+        this.track,
+        this.itemSystem.getActiveMines(),
+        dt
+      );
+    }
+
+    // 3. Racing Physics & Drift Mini-Turbo
+    stepRacePhysics(this.cars, this.track, dt, this.raceElapsed, this.raceStarted, {
+      onDriftSparks: (car, tier) => {
+        const sparkColor = tier === 3 ? '#c084fc' : tier === 2 ? '#ff9f1c' : '#38bdf8';
+        const bx = car.x - Math.sin(car.yaw) * 1.9;
+        const bz = car.z - Math.cos(car.yaw) * 1.9;
+        this.particles.emitSparks(bx, car.y + 0.15, bz, 3, sparkColor);
+      },
+      onMiniTurboRelease: (car, tier) => {
+        const col = tier === 3 ? '#c084fc' : tier === 2 ? '#ff9f1c' : '#00f5d4';
+        this.particles.emitShockwaveRing(car.x, car.y + 0.4, car.z, col, 6 + tier * 2);
+        this.particles.emitSparks(car.x, car.y + 0.5, car.z, 8, col);
+        if (car.isPlayer) {
+          this.audio.playBoost();
+          this.screenShake = Math.max(this.screenShake, 0.25 + tier * 0.12);
+        }
+      },
+      onBoostPad: (car) => {
+        this.particles.emitShockwaveRing(car.x, car.y + 0.35, car.z, '#00f5d4', 9);
+        this.particles.emitSparks(car.x, car.y + 0.4, car.z, 10, '#00f5d4');
+        if (car.isPlayer) {
+          this.audio.playBoost();
+          this.screenShake = Math.max(this.screenShake, 0.38);
+        }
+      },
+      onJumpRamp: (car) => {
+        this.particles.emitShockwaveRing(car.x, car.y + 0.35, car.z, '#ffbe0b', 10);
+        if (car.isPlayer) {
+          this.audio.playBoing();
+          this.screenShake = Math.max(this.screenShake, 0.32);
+        }
+      },
+      onWallScrape: (car, x, y, z, impact) => {
+        if (Math.random() < 0.45) {
+          this.particles.emitSparks(x, y, z, impact > 14 ? 5 : 2, '#ffbe0b');
+        }
+        if (car.isPlayer && impact > 11 && this.wallScrapeFxCooldown <= 0) {
+          this.wallScrapeFxCooldown = 0.45;
+          this.audio.playCrash();
+          this.screenShake = Math.max(this.screenShake, Math.min(0.22, impact * 0.01));
+        }
+      },
+      onCarBump: (a, b, x, y, z) => {
+        this.particles.emitSparks(x, y, z, 6, '#ffe066');
+        if (a.isPlayer || b.isPlayer) {
+          this.audio.playCrash();
+          this.screenShake = Math.max(this.screenShake, 0.24);
+        }
+      },
+      onLapComplete: (car, newLap) => {
+        if (car.isPlayer) {
+          const isFinal = newLap === RACE_CONFIG.TOTAL_LAPS;
+          this.audio.playLapFanfare(isFinal);
+          hud.showBanner(
+            isFinal ? '🔥 VÒNG CUỐI CÙNG — FINAL LAP!' : `🏁 VÒNG ${newLap} / ${RACE_CONFIG.TOTAL_LAPS}`,
+            isFinal ? '#ff3b5c' : '#ffe066',
+            2.4
+          );
+        }
+      },
+      onFinishRace: (car) => {
+        if (car.isPlayer && !this.raceFinished) {
+          this.raceFinished = true;
+          this.finishDelayTimer = 2.6;
+          this.audio.playVictoryFanfare();
+          hud.showBanner(
+            car.rank === 1 ? '🏆 VỀ ĐÍCH HẠNG NHẤT!' : `🏁 VỀ ĐÍCH HẠNG #${car.rank}!`,
+            '#fde047',
+            2.8
+          );
+        }
+      },
+    });
+
+    // 4. Items & Powerups System
+    this.itemSystem.update(this.cars, dt, this.raceElapsed, this.raceStarted, {
+      onItemPickup: (car) => {
+        if (car.isPlayer) this.audio.playItemPickup();
+      },
+      onItemLocked: (car, item) => {
+        if (car.isPlayer) {
+          this.audio.playItemLocked();
+          const meta = RACE_ITEMS[item];
+          hud.showBanner(`${meta.icon} ${meta.name.toUpperCase()}`, meta.color, 1.5);
+        }
+      },
+      onItemUsed: (car, item) => {
+        if (!car.isPlayer) return;
+        if (item === 'turbo' || item === 'triple_turbo' || item === 'star') {
+          this.audio.playBoost();
+          this.screenShake = Math.max(this.screenShake, 0.42);
+        } else if (item === 'emp') {
+          this.audio.playEmpThunder();
+          this.screenShake = Math.max(this.screenShake, 0.65);
+        } else if (item === 'rocket' || item === 'apex_strike') {
+          this.audio.playLaser();
+        } else if (item === 'shield') {
+          this.audio.playBankSuccess();
+        } else if (item === 'oil_mine') {
+          this.audio.playMortar();
+        }
+      },
+      onCarHitByItem: (victim, _attacker, item, blocked) => {
+        if (victim.isPlayer) {
+          if (blocked) {
+            this.audio.playBankSuccess();
+            hud.showBanner('🛡️ KHIÊN ĐÃ CHẶN ĐÒN!', '#00f5d4', 1.4);
+          } else {
+            this.audio.playExplosion();
+            this.screenShake = Math.max(this.screenShake, 0.72);
+            const meta = RACE_ITEMS[item];
+            hud.showBanner(`💥 TRÚNG ${meta.name.toUpperCase()}!`, '#ff3b5c', 1.5);
+          }
+        }
+      },
+      onExplosionFx: (x, y, z, color, scale) => {
+        this.particles.emitShockwaveRing(x, y, z, color, Math.max(6, scale * 8));
+        this.particles.emitSparks(x, y, z, Math.round(8 * scale), color);
+      },
+      onBanner: (text, color) => {
+        hud.showBanner(text, color, 2.0);
+      },
+    });
+
+    // Celebration fireworks at finish gantry once player finishes
+    if (this.raceFinished) {
+      this.fireworkTimer -= dt;
+      if (this.fireworkTimer <= 0) {
+        this.fireworkTimer = 0.35;
+        const s0 = this.track.getSampleAtT(0);
+        const fxCols = ['#fde047', '#00f5d4', '#ff3b5c', '#a855f7', '#ff9f1c'];
+        const col = fxCols[Math.floor(Math.random() * fxCols.length)];
+        this.particles.emitSparks(
+          s0.pos.x + (Math.random() - 0.5) * 32,
+          s0.pos.y + 14 + Math.random() * 14,
+          s0.pos.z + (Math.random() - 0.5) * 18,
+          14,
+          col
+        );
+      }
+
+      this.finishDelayTimer -= dt;
+      if (this.finishDelayTimer <= 0) {
+        this.audio.updateEngine(false, 0, false);
+        onFinishCallback();
+        return;
+      }
+    }
+
+    // 5. Engine Audio
+    this.audio.updateEngine(
+      true,
+      Math.abs(this.player.speed) * 0.75,
+      this.player.boostTimer > 0 || this.player.starTimer > 0
+    );
+
+    // 6. Chase Camera with Dynamic FOV & Rear-View Support
+    this.updateChaseCamera(camera, dt);
+    this.envVisuals.update(dt, nowTime, camera.position);
+
+    // 7. Update HUD
+    hud.update(this.player, this.cars, this.raceElapsed, countdownText);
+  }
+
+  resetPlayerToTrack() {
+    if (!this.player) return;
+    const s = this.track.getSampleAtT(this.player.splineT);
+    this.player.x = s.pos.x;
+    this.player.y = s.pos.y + 0.5;
+    this.player.z = s.pos.z;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.vz = 0;
+    this.player.speed = 0;
+    this.player.lateralVel = 0;
+    this.player.yaw = Math.atan2(s.tangent.x, s.tangent.z);
+    this.player.yawVel = 0;
+    this.player.steerAngle = 0;
+    this.player.spinTimer = 0;
+    this.player.wrongWay = false;
+  }
+
+  private updateChaseCamera(camera: THREE.PerspectiveCamera, dt: number) {
+    const p = this.player;
+    const isBoost = p.boostTimer > 0 || p.starTimer > 0;
+    const lookBack = p.input.rearView && !this.raceFinished;
+
+    // Blend heading toward actual velocity direction when moving fast so drift slip is visibly felt!
+    const velMag = Math.hypot(p.vx, p.vz);
+    const velYaw = velMag > 8 ? Math.atan2(p.vx, p.vz) : p.yaw;
+    let dVel = ((velYaw - p.yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+    if (dVel < -Math.PI) dVel += Math.PI * 2;
+    const blendedYaw = p.yaw + dVel * 0.42;
+    const targetCamYaw = lookBack ? p.yaw + Math.PI : blendedYaw;
+
+    if (!this.camInitialized) {
+      this.camYawSmooth = targetCamYaw;
+    } else {
+      let diff = ((targetCamYaw - this.camYawSmooth + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      const yawFollow = lookBack ? 18 : 6.5;
+      this.camYawSmooth += diff * (1 - Math.exp(-yawFollow * dt));
+    }
+
+    const dist = isBoost ? 13.6 : 11.4;
+    const height = isBoost ? 4.8 : 5.2;
+
+    this.camDesiredPos.set(
+      p.x - Math.sin(this.camYawSmooth) * dist,
+      p.y + height,
+      p.z - Math.cos(this.camYawSmooth) * dist
+    );
+
+    const lookAheadDist = lookBack ? -14 : 20;
+    this.camDesiredLook.set(
+      p.x + Math.sin(this.camYawSmooth) * lookAheadDist,
+      p.y + 2.0,
+      p.z + Math.cos(this.camYawSmooth) * lookAheadDist
+    );
+
+    if (!this.camInitialized) {
+      this.camPosSmooth.copy(this.camDesiredPos);
+      this.camLookSmooth.copy(this.camDesiredLook);
+      this.camInitialized = true;
+    } else {
+      const followRate = lookBack ? 20 : 12.0;
+      this.camPosSmooth.lerp(this.camDesiredPos, 1 - Math.exp(-followRate * dt));
+      this.camLookSmooth.lerp(this.camDesiredLook, 1 - Math.exp(-15.0 * dt));
+    }
+
+    const shakeX = (Math.random() - 0.5) * this.screenShake;
+    const shakeY = (Math.random() - 0.5) * this.screenShake;
+    camera.position.set(
+      this.camPosSmooth.x + shakeX,
+      this.camPosSmooth.y + shakeY,
+      this.camPosSmooth.z
+    );
+    camera.lookAt(this.camLookSmooth);
+
+    // Dynamic FOV expansion when boosting
+    const targetFov = isBoost ? 68 : 57;
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 6.5);
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  cleanupCars() {
+    for (const c of this.cars) {
+      this.worldGroup.remove(c.rig.root);
+    }
+    this.cars = [];
+  }
+
+  cleanup() {
+    this.cleanupCars();
+    this.itemSystem.reset();
+    this.worldGroup.visible = false;
+  }
+}

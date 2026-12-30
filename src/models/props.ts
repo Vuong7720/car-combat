@@ -50,6 +50,7 @@ export interface SweeperInstance {
 }
 
 export interface ArenaProps {
+  group: THREE.Group;
   bumpers: BumperInstance[];
   springPads: SpringPadInstance[];
   electricTraps: ElectricTrapInstance[];
@@ -381,6 +382,7 @@ export function createArenaProps(scene: THREE.Scene): ArenaProps {
   };
 
   return {
+    group: root,
     bumpers,
     springPads,
     electricTraps,

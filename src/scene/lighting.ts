@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createDuskSkyMaterial } from '../race/shaders/duskShaders';
+import { createNightSkyMaterial } from '../race/shaders/nightShaders';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -7,6 +9,34 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { isTouchDevice } from '../utils/mobile';
 
 export type GraphicsQuality = 'high' | 'smooth';
+
+/** Reflection map rendered from the track's own sky, so paint and wet asphalt mirror the right scene. */
+function createSkyReflections(renderer: THREE.WebGLRenderer, mode: 'race_sunset' | 'race_neon'): THREE.Texture {
+  const night = mode === 'race_neon';
+  const scene = new THREE.Scene();
+  const skyMat = night ? createNightSkyMaterial() : createDuskSkyMaterial();
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), skyMat);
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(48, 24).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: night ? '#0b0d14' : '#5a4c42' })
+  );
+  ground.position.y = -1.5;
+  scene.add(sky, ground);
+  // Rows of street lamps give car bodies moving-looking highlights
+  const lampGeo = new THREE.SphereGeometry(0.9, 8, 6);
+  const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5.6, 2.6) });
+  for (let i = 0; night && i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.3;
+    const lamp = new THREE.Mesh(lampGeo, lampMat);
+    lamp.position.set(Math.cos(a) * 15, 8, Math.sin(a) * 15);
+    scene.add(lamp);
+  }
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const texture = pmrem.fromScene(scene, 0.01, 0.1, 100).texture;
+  pmrem.dispose();
+  for (const r of [sky.geometry, skyMat, ground.geometry, ground.material, lampGeo, lampMat]) r.dispose();
+  return texture;
+}
 
 export type SceneEnvironmentMode = 'battle' | 'race_sunset' | 'race_neon';
 
@@ -45,23 +75,29 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = isMobile ? 1.04 : 0.98;
 
+  let envMode: SceneEnvironmentMode = 'battle';
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#091122');
   scene.fog = new THREE.FogExp2('#101c33', 0.00135);
 
   let battleHdrBg: THREE.Texture | null = null;
+  let dayReflections: THREE.Texture | null = null;
+  const skyReflections: Partial<Record<SceneEnvironmentMode, THREE.Texture>> = {};
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   new RGBELoader().load('/assets/hdr/sunset_stadium.hdr', (hdrTex) => {
     hdrTex.mapping = THREE.EquirectangularReflectionMapping;
     const envRT = pmrem.fromEquirectangular(hdrTex);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.72;
+    dayReflections = envRT.texture;
     battleHdrBg = hdrTex;
+    pmrem.dispose();
+    // The HDR can finish loading after a race has started
+    if (envMode !== 'battle') return;
+    scene.environment = dayReflections;
+    scene.environmentIntensity = 0.72;
     scene.background = hdrTex;
     scene.backgroundBlurriness = 0.06;
     scene.backgroundIntensity = 0.68;
-    pmrem.dispose();
   });
 
   const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.5, 650);
@@ -120,22 +156,24 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
 
-  let envMode: SceneEnvironmentMode = 'battle';
-
   const setEnvironmentMode = (nextMode: SceneEnvironmentMode) => {
     envMode = nextMode;
+    scene.environment =
+      nextMode === 'battle' ? dayReflections : (skyReflections[nextMode] ??= createSkyReflections(renderer, nextMode));
+    rimLight.intensity = nextMode === 'race_neon' ? 1.1 : 0.75;
+    rimLight.color.set(nextMode === 'race_neon' ? '#ffb070' : '#7dd3fc');
     if (nextMode === 'race_sunset') {
       camera.far = 2600;
       camera.fov = 57;
       camera.updateProjectionMatrix();
-      scene.fog = new THREE.FogExp2('#e88a68', 0.00042);
-      scene.background = new THREE.Color('#ff7b3b');
-      sunLight.color.set('#ffd29d');
-      sunLight.intensity = 2.9;
-      hemiLight.color.set('#ffc994');
-      hemiLight.groundColor.set('#282d52');
-      hemiLight.intensity = 0.48;
-      scene.environmentIntensity = 0.78;
+      scene.fog = new THREE.FogExp2('#d9a88e', 0.00085);
+      scene.background = new THREE.Color('#e8b594');
+      sunLight.color.set('#ffc284');
+      sunLight.intensity = 3.4;
+      hemiLight.color.set('#b9c8e8');
+      hemiLight.groundColor.set('#6b523c');
+      hemiLight.intensity = 0.7;
+      scene.environmentIntensity = 0.7;
       useComposer = false;
       const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
@@ -144,14 +182,14 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
       camera.far = 2600;
       camera.fov = 57;
       camera.updateProjectionMatrix();
-      scene.fog = new THREE.FogExp2('#1a0d36', 0.00055);
-      scene.background = new THREE.Color('#09071a');
-      sunLight.color.set('#a5f3fc');
-      sunLight.intensity = 2.4;
-      hemiLight.color.set('#c084fc');
-      hemiLight.groundColor.set('#0f172a');
-      hemiLight.intensity = 0.58;
-      scene.environmentIntensity = 0.85;
+      scene.fog = new THREE.FogExp2('#232848', 0.0013);
+      scene.background = new THREE.Color('#0b1024');
+      sunLight.color.set('#cfd8ff');
+      sunLight.intensity = 1.9;
+      hemiLight.color.set('#8fa2e0');
+      hemiLight.groundColor.set('#2a2018');
+      hemiLight.intensity = 1.25;
+      scene.environmentIntensity = 1.25;
       useComposer = false;
       const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
@@ -176,7 +214,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   const updateShadowTarget = (x: number, z: number) => {
     sunLight.target.position.set(x, 0, z);
     if (envMode === 'race_sunset') {
-      sunLight.position.set(x - 75, 58, z - 95);
+      sunLight.position.set(x - 84, 46, z - 120);
     } else if (envMode === 'race_neon') {
       sunLight.position.set(x + 65, 70, z - 90);
     } else {

@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { RACE_TRACKS } from './raceConstants';
 import { RaceTrackSpline } from './trackSpline';
-import { createBoostPadMaterial, createNeonStripMaterial } from './shaders/trackFxShader';
+import { createBoostPadMaterial } from './shaders/trackFxShader';
 
 export interface RaceTrackVisuals {
   group: THREE.Group;
   boostMat: THREE.ShaderMaterial;
-  neonMat: THREE.ShaderMaterial;
   setStartLights: (litCount: number, isGo: boolean) => void;
   update: (elapsed: number) => void;
   dispose: () => void;
@@ -69,6 +68,86 @@ function createAsphaltTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Roughness (green) for wet asphalt: broad damp patches, darker = shinier. Tiles in both directions. */
+function createWetRoughnessTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = 'rgb(150,150,150)';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 46; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = 26 + Math.random() * 74;
+    const wet = Math.random() < 0.6;
+    // Repeat across the borders so the texture tiles without seams
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+        g.addColorStop(0, wet ? 'rgba(52,52,52,0.62)' : 'rgba(205,205,205,0.5)');
+        g.addColorStop(1, wet ? 'rgba(52,52,52,0)' : 'rgba(205,205,205,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+      }
+    }
+  }
+  for (let i = 0; i < 9000; i++) {
+    const v = 90 + Math.floor(Math.random() * 120);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+    ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Tunnel lining: concrete panels with a continuous light strip on each side. */
+function createTunnelTextures(): { map: THREE.CanvasTexture; glow: THREE.CanvasTexture } {
+  const make = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 256;
+    draw(canvas.getContext('2d')!);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return tex;
+  };
+  const strips = [0.2, 0.8];
+  return {
+    map: make((ctx) => {
+      ctx.fillStyle = '#6c7078';
+      ctx.fillRect(0, 0, 1024, 256);
+      for (let i = 0; i < 5000; i++) {
+        ctx.fillStyle = Math.random() < 0.5 ? 'rgba(30,32,38,0.14)' : 'rgba(190,190,190,0.08)';
+        ctx.fillRect(Math.random() * 1024, Math.random() * 256, 4, 3);
+      }
+      ctx.fillStyle = 'rgba(18,20,26,0.85)';
+      for (let x = 0; x < 1024; x += 128) ctx.fillRect(x, 0, 4, 256);
+      ctx.fillRect(0, 0, 1024, 5);
+    }),
+    glow: make((ctx) => {
+      ctx.fillStyle = '#17120e';
+      ctx.fillRect(0, 0, 1024, 256);
+      for (const u of strips) {
+        const g = ctx.createLinearGradient(1024 * u - 170, 0, 1024 * u + 170, 0);
+        g.addColorStop(0, 'rgba(255,160,80,0)');
+        g.addColorStop(0.5, 'rgba(255,170,95,0.42)');
+        g.addColorStop(1, 'rgba(255,160,80,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 1024, 256);
+        ctx.fillStyle = '#ffe2b8';
+        ctx.fillRect(1024 * u - 7, 18, 14, 220);
+      }
+    }),
+  };
+}
+
 function createKerbTexture(isCyber: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -78,8 +157,8 @@ function createKerbTexture(isCyber: boolean): THREE.CanvasTexture {
   const h = 256 / stripes;
   for (let i = 0; i < stripes; i++) {
     ctx.fillStyle = isCyber
-      ? i % 2 === 0 ? '#00f5d4' : '#ff2a85'
-      : i % 2 === 0 ? '#ef233c' : '#f8fafc';
+      ? i % 2 === 0 ? '#a3282c' : '#c9ccd2'
+      : i % 2 === 0 ? '#b5352c' : '#ddd8ce';
     ctx.fillRect(0, i * h, 64, h);
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -95,18 +174,18 @@ function createBarrierTexture(isCyber: boolean): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = isCyber ? '#1e293b' : '#cbd5e1';
+  ctx.fillStyle = isCyber ? '#4a515e' : '#b9b5ad';
   ctx.fillRect(0, 0, 256, 128);
 
-  ctx.fillStyle = isCyber ? '#0f172a' : '#64748b';
+  ctx.fillStyle = isCyber ? '#272c36' : '#77736c';
   ctx.fillRect(0, 0, 256, 14);
   ctx.fillRect(0, 56, 256, 16);
   ctx.fillRect(0, 114, 256, 14);
 
   for (let x = 0; x < 256; x += 64) {
     ctx.fillStyle = isCyber
-      ? (x / 64) % 2 === 0 ? '#00f5d4' : '#a855f7'
-      : (x / 64) % 2 === 0 ? '#ff6b35' : '#ffffff';
+      ? (x / 64) % 2 === 0 ? '#565e6c' : '#4f5764'
+      : (x / 64) % 2 === 0 ? '#c9c5bc' : '#c1bdb4';
     ctx.fillRect(x, 22, 64, 28);
   }
 
@@ -171,22 +250,21 @@ function createBannerTexture(title: string, isCyber: boolean): THREE.CanvasTextu
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 1024, 0);
-  grad.addColorStop(0, isCyber ? '#09071a' : '#0f172a');
-  grad.addColorStop(0.5, isCyber ? '#1e1038' : '#1e293b');
-  grad.addColorStop(1, isCyber ? '#09071a' : '#0f172a');
+  grad.addColorStop(0, isCyber ? '#09071a' : '#16324a');
+  grad.addColorStop(0.5, isCyber ? '#1b2233' : '#21506b');
+  grad.addColorStop(1, isCyber ? '#09071a' : '#16324a');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 160);
 
-  ctx.fillStyle = isCyber ? '#ff2a85' : '#ff9f1c';
-  ctx.fillRect(0, 0, 1024, 12);
-  ctx.fillStyle = '#00f5d4';
-  ctx.fillRect(0, 148, 1024, 12);
+  ctx.fillStyle = '#ffb46a';
+  ctx.fillRect(0, 0, 1024, 5);
 
-  ctx.font = '900 62px Fredoka, sans-serif';
+  ctx.font = '700 66px "Segoe UI", Roboto, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = isCyber ? '#00f5d4' : '#ffe066';
-  ctx.fillText(title, 512, 82);
+  ctx.fillStyle = '#f4f1ea';
+  // Letters only, no emoji
+  ctx.fillText(title.replace(/[^\w ]/g, '').trim(), 512, 82);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -426,7 +504,6 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   const isCyber = track.trackId === 'neon_canyon';
   const trackMeta = RACE_TRACKS[track.trackId];
   const boostMat = createBoostPadMaterial();
-  const neonMat = createNeonStripMaterial('#00f5d4', isCyber ? '#ff2a85' : '#ff9f1c');
 
   // 1. Main Asphalt Road Surface (Verified upward-facing normals!)
   const asphaltTex = createAsphaltTexture();
@@ -440,8 +517,11 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   );
   const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
-    roughness: isCyber ? 0.36 : 0.68,
-    metalness: isCyber ? 0.32 : 0.14,
+    // Sun-bleached by day, near black and damp at night
+    color: isCyber ? '#ffffff' : new THREE.Color(3.5, 2.9, 2.35),
+    roughnessMap: isCyber ? createWetRoughnessTexture() : null,
+    roughness: isCyber ? 0.9 : 0.74,
+    metalness: 0,
   });
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
@@ -451,9 +531,6 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   const kerbTex = createKerbTexture(isCyber);
   const kerbMat = new THREE.MeshStandardMaterial({
     map: kerbTex,
-    emissive: isCyber ? '#ffffff' : '#000000',
-    emissiveMap: isCyber ? kerbTex : null,
-    emissiveIntensity: isCyber ? 0.55 : 0,
     roughness: 0.52,
     metalness: 0.08,
   });
@@ -483,9 +560,6 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   const barrierTex = createBarrierTexture(isCyber);
   const barrierMat = new THREE.MeshStandardMaterial({
     map: barrierTex,
-    emissive: isCyber ? '#ffffff' : '#000000',
-    emissiveMap: isCyber ? barrierTex : null,
-    emissiveIntensity: isCyber ? 0.38 : 0,
     roughness: 0.44,
     metalness: 0.48,
   });
@@ -494,10 +568,18 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   leftBarrier.receiveShadow = true;
   rightBarrier.receiveShadow = true;
   group.add(leftBarrier, rightBarrier);
+  if (isCyber) {
+    // One slim light line along each barrier reads as a guide rail at speed
+    const railMat = new THREE.MeshBasicMaterial({ color: '#ffb46a', side: THREE.DoubleSide });
+    for (const side of [-1, 1]) {
+      const rail = buildRibbonGeometry(track, (hw) => side * (hw + 1.5), (hw) => side * (hw + 1.5), 1.08, 1.17, 1);
+      group.add(new THREE.Mesh(rail, railMat));
+    }
+  }
 
   // 4. Concrete Roadbed Skirt under the track
   const skirtMat = new THREE.MeshStandardMaterial({
-    color: '#64748b',
+    color: isCyber ? '#64748b' : '#a89b88',
     roughness: 0.84,
     metalness: 0.12,
   });
@@ -511,7 +593,7 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
     roughness: 0.35,
     metalness: 0.72,
   });
-  const lampGlowMat = new THREE.MeshBasicMaterial({ color: isCyber ? '#00f5d4' : '#ffe599' });
+  const lampGlowMat = new THREE.MeshBasicMaterial({ color: isCyber ? '#ffe3bd' : '#ffe599' });
   const lampPoleGeo = new THREE.CylinderGeometry(0.16, 0.24, 7.6, 6);
   lampPoleGeo.translate(0, 3.8, 0);
   const lampHeadGeo = new THREE.BoxGeometry(1.5, 0.32, 0.65);
@@ -543,8 +625,8 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
     poleInst.setMatrixAt(idx, dummy.matrix);
 
     // Lamp arm extends inward over track edge
-    const inwardX = -Math.cos(l.yaw) * l.side * 1.0;
-    const inwardZ = Math.sin(l.yaw) * l.side * 1.0;
+    const inwardX = Math.cos(l.yaw) * l.side * 1.0;
+    const inwardZ = -Math.sin(l.yaw) * l.side * 1.0;
     dummy.position.set(l.x + inwardX, l.y + 7.5, l.z + inwardZ);
     dummy.updateMatrix();
     bulbInst.setMatrixAt(idx, dummy.matrix);
@@ -558,9 +640,9 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
     metalness: 0.22,
   });
   const bridgeAccentMat = new THREE.MeshStandardMaterial({
-    color: isCyber ? '#a855f7' : '#e63946',
-    emissive: isCyber ? '#ff2a85' : '#000000',
-    emissiveIntensity: isCyber ? 0.55 : 0,
+    color: isCyber ? '#aeb8c8' : '#b4492f',
+    emissive: isCyber ? '#1c6f7c' : '#000000',
+    emissiveIntensity: isCyber ? 0.4 : 0,
     roughness: 0.38,
     metalness: 0.55,
   });
@@ -637,8 +719,12 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   // 7. Continuous Limestone Tunnel Vault + Glowing Neon Guide Arches
   const tunnelVaultGeo = buildContinuousTunnelVault(track);
   if (tunnelVaultGeo) {
+    const lining = createTunnelTextures();
     const tunnelVaultMat = new THREE.MeshStandardMaterial({
-      color: '#2e3545',
+      color: isCyber ? '#8a8d94' : '#c9bca8',
+      map: lining.map,
+      emissive: '#ffffff',
+      emissiveMap: lining.glow,
       roughness: 0.92,
       metalness: 0.08,
       side: THREE.DoubleSide,
@@ -646,16 +732,6 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
     const tunnelVaultMesh = new THREE.Mesh(tunnelVaultGeo, tunnelVaultMat);
     tunnelVaultMesh.receiveShadow = true;
     group.add(tunnelVaultMesh);
-  }
-
-  const neonRingGeo = new THREE.TorusGeometry(15.2, 0.34, 6, 22, Math.PI);
-  for (let i = 0; i < track.samples.length; i += 8) {
-    const s = track.samples[i];
-    if (s.zone !== 'tunnel') continue;
-    const ring = new THREE.Mesh(neonRingGeo, neonMat);
-    ring.position.copy(s.pos);
-    ring.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
-    group.add(ring);
   }
 
   // 8. Start / Finish Checkered Line & Grand Gantry with 5 Countdown Lights
@@ -813,7 +889,6 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
 
   const update = (elapsed: number) => {
     boostMat.uniforms.uTime.value = elapsed;
-    neonMat.uniforms.uTime.value = elapsed;
   };
 
   const dispose = () => {
@@ -823,13 +898,11 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
     chevronTex.dispose();
     bannerTex.dispose();
     boostMat.dispose();
-    neonMat.dispose();
   };
 
   return {
     group,
     boostMat,
-    neonMat,
     setStartLights,
     update,
     dispose,

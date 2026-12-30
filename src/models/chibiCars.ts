@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { loftBody, loftPanel, sweepFender, tyreGeometry, BodyStation } from './carBody';
 import { CarTypeId } from '../config/constants';
 import { createBlobShadowTexture, createCarDecalTexture } from './textures';
 
@@ -63,11 +64,11 @@ function createMaterials(color: string, accentColor: string, numberStr: string):
 
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color,
-    roughness: 0.34,
-    metalness: 0.22,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.18,
-    envMapIntensity: 0.72,
+    roughness: 0.36,
+    metalness: 0.42,
+    clearcoat: 1,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 1.0,
   });
 
   const decalMat = new THREE.MeshPhysicalMaterial({
@@ -199,22 +200,10 @@ function createWheelAssembly(
 
   const { radius, width, knobby = false, rimRingMat } = opts;
 
-  // Main rubber tire carcass
-  const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 24);
-  tireGeo.rotateZ(Math.PI / 2);
-  const tire = new THREE.Mesh(tireGeo, mats.tireMat);
+  const tire = new THREE.Mesh(tyreGeometry(radius, width), mats.tireMat);
   tire.castShadow = true;
   tire.receiveShadow = true;
   spin.add(tire);
-
-  // Sidewall bevel shoulders (outer & inner)
-  const shoulderGeo = new THREE.TorusGeometry(radius * 0.82, Math.min(width * 0.16, radius * 0.18), 8, 22);
-  shoulderGeo.rotateY(Math.PI / 2);
-  for (const side of [-1, 1]) {
-    const sh = new THREE.Mesh(shoulderGeo, mats.tireMat);
-    sh.position.x = side * (width * 0.42);
-    spin.add(sh);
-  }
 
   // Optional knobby off-road tread lugs
   if (knobby) {
@@ -229,30 +218,31 @@ function createWheelAssembly(
     }
   }
 
-  // Recessed dark brake drum inside rim
-  const drumGeo = new THREE.CylinderGeometry(radius * 0.54, radius * 0.54, width + 0.02, 16);
+  // Dark dished barrel behind the spokes
+  const drumGeo = new THREE.CylinderGeometry(radius * 0.63, radius * 0.63, width * 0.56, 22);
   drumGeo.rotateZ(Math.PI / 2);
   const drum = new THREE.Mesh(drumGeo, mats.chassisMat);
   spin.add(drum);
 
-  // Outer alloy rim lip & 5-spoke star
-  const rimOuterR = radius * 0.58;
-  const rimLipGeo = new THREE.TorusGeometry(rimOuterR, radius * 0.075, 8, 20);
+  const rimOuterR = radius * 0.62;
+  const rimLipGeo = new THREE.TorusGeometry(rimOuterR, radius * 0.035, 8, 28);
   rimLipGeo.rotateY(Math.PI / 2);
-
-  const spokeGeo = new THREE.BoxGeometry(0.06, rimOuterR * 1.85, radius * 0.14);
-  const hubGeo = new THREE.CylinderGeometry(radius * 0.18, radius * 0.18, width + 0.09, 10);
+  // Slim spokes, wide at the hub and tapering outwards
+  const spokeGeo = new THREE.CylinderGeometry(radius * 0.035, radius * 0.075, rimOuterR, 6);
+  spokeGeo.scale(0.7, 1, 1);
+  spokeGeo.translate(0, rimOuterR * 0.5, 0);
+  const hubGeo = new THREE.CylinderGeometry(radius * 0.13, radius * 0.16, width * 0.86, 14);
   hubGeo.rotateZ(Math.PI / 2);
 
   for (const side of [-1, 1]) {
     const lip = new THREE.Mesh(rimLipGeo, rimRingMat ?? mats.rimMat);
-    lip.position.x = side * (width * 0.46);
+    lip.position.x = side * (width * 0.41);
     spin.add(lip);
 
-    for (let s = 0; s < 5; s++) {
+    for (let s = 0; s < 7; s++) {
       const spoke = new THREE.Mesh(spokeGeo, mats.rimMat);
-      spoke.position.x = side * (width * 0.43);
-      spoke.rotation.x = (s / 5) * Math.PI;
+      spoke.position.x = side * (width * 0.36);
+      spoke.rotation.x = (s / 7) * Math.PI * 2;
       spin.add(spoke);
     }
   }
@@ -274,16 +264,12 @@ function createFenderArch(
   mats: SharedCarMaterials,
   archRadius: number,
   tubeRadius: number,
-  width: number
+  width: number,
+  material: THREE.Material = mats.fenderMat
 ): THREE.Group {
   const g = new THREE.Group();
 
-  // Outer flared arch lip
-  const archGeo = new THREE.TorusGeometry(archRadius, tubeRadius, 8, 18, Math.PI * 1.06);
-  archGeo.rotateY(Math.PI / 2);
-  const arch = new THREE.Mesh(archGeo, mats.fenderMat);
-  arch.rotation.x = -0.03 * Math.PI;
-  arch.scale.set(width / (tubeRadius * 2), 1, 1);
+  const arch = new THREE.Mesh(sweepFender(archRadius - tubeRadius, width, tubeRadius * 2), material);
   arch.castShadow = true;
   arch.receiveShadow = true;
   g.add(arch);
@@ -392,19 +378,22 @@ export function buildChibiCar(
     diffuser.position.set(0, 0.38, -2.14);
     bodyGroup.add(diffuser);
 
-    // Sculpted lower body tub
-    const lowerBody = new THREE.Mesh(new RoundedBoxGeometry(2.18, 0.62, 4.18, 3, 0.14), mats.bodyMat);
-    lowerBody.position.set(0, 0.76, 0.02);
+    // One continuous shell from tail to nose
+    const shell: BodyStation[] = [
+      { z: -2.2, w: 0.86, y0: 0.5, y1: 1.02, n: 3.4, tuck: 0.14 },
+      { z: -1.95, w: 1.02, y0: 0.42, y1: 1.16, n: 3.4, tuck: 0.2 },
+      { z: -1.2, w: 1.1, y0: 0.38, y1: 1.18, n: 3.2, tuck: 0.24 },
+      { z: -0.2, w: 1.02, y0: 0.36, y1: 1.08, n: 3.2, tuck: 0.2 },
+      { z: 0.8, w: 1.06, y0: 0.36, y1: 1.05, n: 3.1, tuck: 0.24 },
+      { z: 1.6, w: 1.0, y0: 0.36, y1: 0.92, n: 2.9, tuck: 0.28 },
+      { z: 2.1, w: 0.8, y0: 0.36, y1: 0.74, n: 2.6, tuck: 0.28 },
+      { z: 2.32, w: 0.5, y0: 0.4, y1: 0.6, n: 2.3, tuck: 0.2 },
+    ];
+    const lowerBody = new THREE.Mesh(loftBody(shell), mats.bodyMat);
     lowerBody.castShadow = true;
     lowerBody.receiveShadow = true;
     bodyGroup.add(lowerBody);
-
-    // Sloped hood with racing decal & number badge
-    const hood = new THREE.Mesh(new RoundedBoxGeometry(1.68, 0.22, 1.52, 2, 0.07), mats.decalMat);
-    hood.position.set(0, 1.06, 1.18);
-    hood.rotation.x = 0.1;
-    hood.castShadow = true;
-    bodyGroup.add(hood);
+    bodyGroup.add(new THREE.Mesh(loftPanel(shell, 0.56, 0.72, 1.86), mats.decalMat));
 
     // Side air-intake pods
     for (const sx of [-1.12, 1.12]) {
@@ -418,15 +407,19 @@ export function buildChibiCar(
       bodyGroup.add(stripe);
     }
 
-    // Compact armored cockpit canopy + tinted windshield
-    const cabin = new THREE.Mesh(new RoundedBoxGeometry(1.74, 0.62, 1.85, 3, 0.18), mats.bodyMat);
-    cabin.position.set(0, 1.32, -0.22);
+    // Teardrop glasshouse with a painted roof skin
+    const glasshouse: BodyStation[] = [
+      { z: -1.7, w: 0.42, y0: 0.9, y1: 1.12, n: 2.4, tuck: 0.3 },
+      { z: -1.1, w: 0.74, y0: 0.9, y1: 1.44, n: 2.7, tuck: 0.34 },
+      { z: -0.35, w: 0.84, y0: 0.9, y1: 1.64, n: 2.8, tuck: 0.36 },
+      { z: 0.3, w: 0.8, y0: 0.88, y1: 1.5, n: 2.7, tuck: 0.36 },
+      { z: 0.95, w: 0.6, y0: 0.86, y1: 1.02, n: 2.4, tuck: 0.3 },
+    ];
+    const cabin = new THREE.Mesh(loftBody(glasshouse), mats.glassMat);
     cabin.castShadow = true;
+    cabin.receiveShadow = true;
     bodyGroup.add(cabin);
-
-    const windshield = new THREE.Mesh(new RoundedBoxGeometry(1.62, 0.44, 1.56, 2, 0.12), mats.glassMat);
-    windshield.position.set(0, 1.34, -0.16);
-    bodyGroup.add(windshield);
+    bodyGroup.add(new THREE.Mesh(loftPanel(glasshouse, 0.45, -1.3, 0.12, 0.02), mats.bodyMat));
 
     // Rear GT Wing on twin gunmetal pylons
     for (const sx of [-0.62, 0.62]) {
@@ -448,12 +441,13 @@ export function buildChibiCar(
 
     // Headlights & taillights
     for (const sx of [-0.74, 0.74]) {
-      const hl = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.16, 0.12, 2, 0.03), mats.headlightMat);
-      hl.position.set(sx, 0.82, 2.1);
+      const hl = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10).scale(0.17, 0.055, 0.2), mats.headlightMat);
+      hl.position.set(sx * 0.82, 0.76, 1.93);
+      hl.rotation.set(0.35, sx > 0 ? 0.45 : -0.45, 0);
       bodyGroup.add(hl);
 
       const tl = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.16, 0.1, 2, 0.03), mats.taillightMat);
-      tl.position.set(sx, 0.86, -2.08);
+      tl.position.set(sx * 0.72, 0.84, -2.19);
       bodyGroup.add(tl);
 
       const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.42, 12), mats.steelMat);
@@ -482,7 +476,7 @@ export function buildChibiCar(
       bodyGroup.add(wheel);
       wheelFootprints.push([wx, wz, wWidth * 1.9, wr * 2.5]);
 
-      const arch = createFenderArch(mats, wr + 0.16, 0.13, wWidth + 0.18);
+      const arch = createFenderArch(mats, wr + 0.17, 0.08, wWidth + 0.2, mats.bodyMat);
       arch.position.set(wx * 0.94, wy + 0.04, wz);
       bodyGroup.add(arch);
     }
@@ -624,17 +618,19 @@ export function buildChibiCar(
     lowerHull.receiveShadow = true;
     bodyGroup.add(lowerHull);
 
-    // Painted sloped upper glacis & deck
-    const upperHull = new THREE.Mesh(new RoundedBoxGeometry(2.42, 0.66, 3.85, 3, 0.12), mats.bodyMat);
-    upperHull.position.set(0, 1.16, -0.1);
+    // Painted hull with a sloped glacis
+    const hull: BodyStation[] = [
+      { z: -2.06, w: 1.02, y0: 0.86, y1: 1.34, n: 4, tuck: 0.12 },
+      { z: -1.7, w: 1.18, y0: 0.82, y1: 1.5, n: 4.2, tuck: 0.18 },
+      { z: 0.3, w: 1.2, y0: 0.82, y1: 1.52, n: 4.2, tuck: 0.2 },
+      { z: 1.2, w: 1.16, y0: 0.82, y1: 1.44, n: 4, tuck: 0.22 },
+      { z: 2.0, w: 1.0, y0: 0.72, y1: 1.02, n: 3.4, tuck: 0.2 },
+    ];
+    const upperHull = new THREE.Mesh(loftBody(hull), mats.bodyMat);
     upperHull.castShadow = true;
     upperHull.receiveShadow = true;
     bodyGroup.add(upperHull);
-
-    const deckPlate = new THREE.Mesh(new RoundedBoxGeometry(1.72, 0.16, 1.48, 2, 0.04), mats.decalMat);
-    deckPlate.position.set(0, 1.46, 0.95);
-    deckPlate.rotation.x = 0.14;
-    bodyGroup.add(deckPlate);
+    bodyGroup.add(new THREE.Mesh(loftPanel(hull, 0.72, 0.55, 1.62), mats.decalMat));
 
     // Driver armored visor
     const visor = new THREE.Mesh(new RoundedBoxGeometry(0.92, 0.22, 0.24, 2, 0.04), mats.glassMat);
@@ -880,31 +876,34 @@ export function buildChibiCar(
       }
     }
 
-    // Rugged 4x4 Pickup Body & Bed
-    const bodyTub = new THREE.Mesh(new RoundedBoxGeometry(2.26, 0.72, 4.18, 3, 0.14), mats.bodyMat);
-    bodyTub.position.set(0, 1.42, 0.02);
+    // Pickup shell: broad bonnet, waisted doors, square tail
+    const shell: BodyStation[] = [
+      { z: -2.12, w: 1.0, y0: 1.12, y1: 1.72, n: 4, tuck: 0.08 },
+      { z: -1.9, w: 1.12, y0: 1.08, y1: 1.8, n: 4.2, tuck: 0.1 },
+      { z: -0.8, w: 1.12, y0: 1.08, y1: 1.8, n: 4, tuck: 0.12 },
+      { z: 0.4, w: 1.1, y0: 1.08, y1: 1.84, n: 3.8, tuck: 0.16 },
+      { z: 1.4, w: 1.12, y0: 1.08, y1: 1.82, n: 3.8, tuck: 0.18 },
+      { z: 2.0, w: 1.04, y0: 1.12, y1: 1.68, n: 3.6, tuck: 0.16 },
+      { z: 2.2, w: 0.92, y0: 1.2, y1: 1.52, n: 3.2, tuck: 0.12 },
+    ];
+    const bodyTub = new THREE.Mesh(loftBody(shell), mats.bodyMat);
     bodyTub.castShadow = true;
     bodyTub.receiveShadow = true;
     bodyGroup.add(bodyTub);
+    bodyGroup.add(new THREE.Mesh(loftPanel(shell, 0.62, 0.86, 1.98), mats.decalMat));
 
-    const hood = new THREE.Mesh(new RoundedBoxGeometry(1.82, 0.18, 1.38, 2, 0.05), mats.decalMat);
-    hood.position.set(0, 1.78, 1.24);
-    bodyGroup.add(hood);
-
-    const scoop = new THREE.Mesh(new RoundedBoxGeometry(0.76, 0.24, 0.84, 2, 0.06), mats.fenderMat);
-    scoop.position.set(0, 1.92, 1.18);
-    scoop.castShadow = true;
-    bodyGroup.add(scoop);
-
-    // Armored Pickup Cab
-    const cab = new THREE.Mesh(new RoundedBoxGeometry(1.96, 0.76, 1.54, 3, 0.14), mats.bodyMat);
-    cab.position.set(0, 2.12, -0.02);
+    const cabShape: BodyStation[] = [
+      { z: -0.92, w: 0.8, y0: 1.6, y1: 2.3, n: 3.6, tuck: 0.2 },
+      { z: -0.7, w: 0.9, y0: 1.6, y1: 2.5, n: 3.6, tuck: 0.22 },
+      { z: 0.05, w: 0.92, y0: 1.6, y1: 2.54, n: 3.4, tuck: 0.24 },
+      { z: 0.5, w: 0.88, y0: 1.6, y1: 2.32, n: 3.2, tuck: 0.24 },
+      { z: 1.0, w: 0.78, y0: 1.58, y1: 1.84, n: 3, tuck: 0.2 },
+    ];
+    const cab = new THREE.Mesh(loftBody(cabShape), mats.glassMat);
     cab.castShadow = true;
+    cab.receiveShadow = true;
     bodyGroup.add(cab);
-
-    const cabGlass = new THREE.Mesh(new RoundedBoxGeometry(1.86, 0.52, 1.32, 2, 0.08), mats.glassMat);
-    cabGlass.position.set(0, 2.14, 0.04);
-    bodyGroup.add(cabGlass);
+    bodyGroup.add(new THREE.Mesh(loftPanel(cabShape, 0.58, -0.8, 0.26, 0.025), mats.bodyMat));
 
     // Heavy Roll-cage in pickup bed
     for (const sx of [-0.78, 0.78]) {
@@ -929,8 +928,8 @@ export function buildChibiCar(
     bodyGroup.add(bullBar);
 
     for (const sx of [-0.78, 0.78]) {
-      const hl = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.22, 0.12, 2, 0.03), mats.headlightMat);
-      hl.position.set(sx, 1.54, 2.1);
+      const hl = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10).scale(0.17, 0.12, 0.08), mats.headlightMat);
+      hl.position.set(sx * 0.86, 1.5, 2.13);
       bodyGroup.add(hl);
 
       const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.45, 10), mats.steelMat);
@@ -958,8 +957,8 @@ export function buildChibiCar(
       bodyGroup.add(wheel);
       wheelFootprints.push([wx, wz, 1.25, 2.15]);
 
-      const arch = createFenderArch(mats, 1.02, 0.16, 0.82);
-      arch.position.set(wx * 0.84, 1.12, wz);
+      const arch = createFenderArch(mats, 0.97, 0.06, 0.9, mats.bodyMat);
+      arch.position.set(wx * 0.86, 0.98, wz);
       bodyGroup.add(arch);
     }
 
@@ -1095,18 +1094,21 @@ export function buildChibiCar(
     floor.receiveShadow = true;
     bodyGroup.add(floor);
 
-    // Narrow aerodynamic monocoque nose & fuselage
-    const fuselage = new THREE.Mesh(new RoundedBoxGeometry(1.16, 0.52, 4.35, 3, 0.16), mats.bodyMat);
-    fuselage.position.set(0, 0.62, 0.08);
+    // Needle nose flowing into the cockpit and a tapering engine cover
+    const tub: BodyStation[] = [
+      { z: -2.15, w: 0.26, y0: 0.42, y1: 0.78, n: 2.6, tuck: 0.2 },
+      { z: -1.4, w: 0.46, y0: 0.34, y1: 0.98, n: 2.7, tuck: 0.34 },
+      { z: -0.5, w: 0.62, y0: 0.3, y1: 1.02, n: 2.9, tuck: 0.34 },
+      { z: 0.5, w: 0.58, y0: 0.32, y1: 0.92, n: 2.9, tuck: 0.3 },
+      { z: 1.3, w: 0.42, y0: 0.36, y1: 0.78, n: 2.7, tuck: 0.26 },
+      { z: 2.1, w: 0.28, y0: 0.34, y1: 0.58, n: 2.5, tuck: 0.2 },
+      { z: 2.62, w: 0.14, y0: 0.34, y1: 0.46, n: 2.2, tuck: 0.1 },
+    ];
+    const fuselage = new THREE.Mesh(loftBody(tub), mats.bodyMat);
     fuselage.castShadow = true;
     fuselage.receiveShadow = true;
     bodyGroup.add(fuselage);
-
-    const noseCone = new THREE.Mesh(new RoundedBoxGeometry(0.76, 0.34, 1.35, 2, 0.1), mats.decalMat);
-    noseCone.position.set(0, 0.52, 1.98);
-    noseCone.rotation.x = 0.12;
-    noseCone.castShadow = true;
-    bodyGroup.add(noseCone);
+    bodyGroup.add(new THREE.Mesh(loftPanel(tub, 0.27, 0.95, 1.65), mats.decalMat));
 
     // Multi-element front F1 aero wing
     const frontWing = new THREE.Mesh(new RoundedBoxGeometry(2.58, 0.12, 0.58, 2, 0.03), mats.fenderMat);
@@ -1127,28 +1129,47 @@ export function buildChibiCar(
 
     // Sculpted sidepods with cooling vents
     for (const sx of [-0.94, 0.94]) {
-      const pod = new THREE.Mesh(new RoundedBoxGeometry(0.74, 0.46, 2.12, 3, 0.12), mats.bodyMat);
-      pod.position.set(sx, 0.58, -0.18);
+      const pod = new THREE.Mesh(
+        loftBody([
+          { z: -1.5, w: 0.12, y0: 0.32, y1: 0.5, n: 2.4 },
+          { z: -0.9, w: 0.3, y0: 0.3, y1: 0.7, n: 2.8 },
+          { z: 0, w: 0.4, y0: 0.3, y1: 0.84, n: 3 },
+          { z: 0.7, w: 0.38, y0: 0.32, y1: 0.84, n: 3.2 },
+          { z: 0.84, w: 0.34, y0: 0.36, y1: 0.8, n: 3.2 },
+        ]),
+        mats.bodyMat
+      );
+      pod.position.set(sx * 0.88, 0, 0);
       pod.castShadow = true;
       bodyGroup.add(pod);
 
-      const intake = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.32, 0.2, 2, 0.04), mats.chassisMat);
-      intake.position.set(sx, 0.6, 0.84);
+      const intake = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.3, 0.06, 2, 0.02), mats.chassisMat);
+      intake.position.set(sx * 0.88, 0.58, 0.84);
       bodyGroup.add(intake);
 
-      const accent = new THREE.Mesh(new RoundedBoxGeometry(0.08, 0.1, 1.8, 2, 0.02), mats.accentMat);
-      accent.position.set(sx + Math.sign(sx) * 0.36, 0.66, -0.18);
+      const accent = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.07, 1.2, 2, 0.02), mats.accentMat);
+      accent.position.set(sx + Math.sign(sx) * 0.27, 0.5, 0.05);
       bodyGroup.add(accent);
     }
 
-    // Tinted cyber cockpit canopy + halo intake roll hoop
-    const cockpit = new THREE.Mesh(new RoundedBoxGeometry(0.92, 0.44, 1.56, 3, 0.16), mats.glassMat);
-    cockpit.position.set(0, 0.96, 0.08);
+    // Canopy bubble and a shark-fin airbox behind it
+    const cockpit = new THREE.Mesh(loftBody([
+        { z: -0.45, w: 0.3, y0: 0.8, y1: 1.24, n: 2.4, tuck: 0.3 },
+        { z: 0.05, w: 0.38, y0: 0.76, y1: 1.26, n: 2.4, tuck: 0.34 },
+        { z: 0.5, w: 0.34, y0: 0.74, y1: 1.08, n: 2.3, tuck: 0.3 },
+        { z: 0.95, w: 0.16, y0: 0.72, y1: 0.86, n: 2.2, tuck: 0.2 },
+      ]), mats.glassMat);
+    cockpit.castShadow = true;
+    cockpit.receiveShadow = true;
     bodyGroup.add(cockpit);
-
-    const airbox = new THREE.Mesh(new RoundedBoxGeometry(0.68, 0.56, 1.38, 2, 0.1), mats.bodyMat);
-    airbox.position.set(0, 1.06, -0.82);
+    const airbox = new THREE.Mesh(loftBody([
+        { z: -2.05, w: 0.05, y0: 0.66, y1: 0.86, n: 2.4 },
+        { z: -1.3, w: 0.15, y0: 0.8, y1: 1.2, n: 2.5, tuck: 0.4 },
+        { z: -0.7, w: 0.26, y0: 0.8, y1: 1.44, n: 2.6, tuck: 0.4 },
+        { z: -0.4, w: 0.25, y0: 0.9, y1: 1.44, n: 2.8, tuck: 0.3 },
+      ]), mats.bodyMat);
     airbox.castShadow = true;
+    airbox.receiveShadow = true;
     bodyGroup.add(airbox);
 
     // Tall F1 Rear Aero Wing
@@ -1204,7 +1225,7 @@ export function buildChibiCar(
       bodyGroup.add(arm);
 
       // Sleek aero wheel fender blade
-      const blade = createFenderArch(mats, wr + 0.11, 0.09, wWidth + 0.1);
+      const blade = createFenderArch(mats, wr + 0.12, 0.045, wWidth + 0.06);
       blade.position.set(wx * 0.97, wy + 0.02, wz);
       bodyGroup.add(blade);
     }

@@ -45,8 +45,9 @@ export class SynthAudio {
   private lastPlayed = new Map<string, number>();
   private engine!: EngineVoice;
   private rivals: EngineVoice[] = [];
-  private loops = {} as Record<'screech' | 'wind' | 'scrape' | 'crowd', GainNode>;
+  private loops = {} as Record<'screech' | 'wind' | 'scrape' | 'roll' | 'crowd', GainNode>;
   private screechSrc!: AudioBufferSourceNode;
+  private rollSrc!: AudioBufferSourceNode;
   private gear = 1;
   private shiftDip = 0;
 
@@ -90,7 +91,7 @@ export class SynthAudio {
 
     this.engine = this.engineVoice(ctx);
     this.rivals = [this.engineVoice(ctx), this.engineVoice(ctx)];
-    for (const name of ['screech', 'wind', 'scrape', 'crowd'] as const) {
+    for (const name of ['screech', 'wind', 'scrape', 'roll', 'crowd'] as const) {
       const src = ctx.createBufferSource();
       src.buffer = this.buffer(name);
       src.loop = true;
@@ -101,6 +102,7 @@ export class SynthAudio {
         g.connect(this.room);
         this.screechSrc = src;
       }
+      if (name === 'roll') this.rollSrc = src;
       src.start();
       this.loops[name] = g;
     }
@@ -244,11 +246,24 @@ export class SynthAudio {
     });
   }
 
+  /** Call every frame on the skateboard. All values 0..1. */
+  updateSkating(s: { speed: number; rolling: boolean; grinding: number; sliding: number }) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const v = Math.min(1.2, s.speed);
+    this.loops.roll.gain.setTargetAtTime(s.rolling ? 0.05 + v * 0.2 : 0, now, s.rolling ? 0.05 : 0.025);
+    this.rollSrc.playbackRate.setTargetAtTime(0.65 + v * 0.65, now, 0.1);
+    this.loops.wind.gain.setTargetAtTime(Math.pow(v, 2) * 0.17, now, 0.2);
+    this.loops.scrape.gain.setTargetAtTime(s.grinding * 0.13, now, 0.03);
+    this.loops.screech.gain.setTargetAtTime(s.sliding * 0.07, now, 0.06);
+    this.screechSrc.playbackRate.setTargetAtTime(1.25, now, 0.1);
+  }
+
   stopDriving() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     for (const v of [this.engine, ...this.rivals]) v.out.gain.setTargetAtTime(0, now, 0.08);
-    for (const name of ['screech', 'wind', 'scrape'] as const) this.loops[name].gain.setTargetAtTime(0, now, 0.06);
+    for (const name of ['screech', 'wind', 'scrape', 'roll'] as const) this.loops[name].gain.setTargetAtTime(0, now, 0.06);
     this.gear = 1;
   }
 
@@ -295,6 +310,14 @@ export class SynthAudio {
   }
   playBoing() {
     this.play('spring', 0.38, this.vary(0.05), 0.1, 90);
+  }
+  playSkatePop(rate: number) {
+    this.play('pop', 0.4, rate * this.vary(0.06), 0.06, 60);
+  }
+  /** Climbs a pentatonic scale while lights are picked up in a row. */
+  playOrb(step: number) {
+    const n = Math.min(step - 1, 14);
+    this.play('pickup', 0.17, 0.75 * Math.pow(2, (Math.floor(n / 5) * 12 + [0, 2, 4, 7, 9][n % 5]) / 12), 0.2, 30);
   }
   playLanding(force: number) {
     this.play('land', 0.25 + 0.35 * Math.min(1, force), this.vary(), 0, 150);

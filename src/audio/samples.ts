@@ -134,6 +134,20 @@ export const SAMPLES = {
     const f = svf(sr);
     return (t) => f(noise(), 430 + 150 * Math.sin((TAU * t) / 2.4), 0.6).low;
   }),
+  /** Enchanted board in flight: a beating low chord under a breath of air. Whole cycles fit the loop. */
+  roll: loop(1.7, 0.8, (sr) => {
+    const [a, b] = [svf(sr), svf(sr)];
+    const tone = (cycles: number, t: number) => Math.sin((TAU * cycles * t) / 1.7);
+    return (t) => {
+      const chord = tone(187, t) * 0.5 + tone(192, t) * 0.4 + tone(281, t) * 0.25 + tone(374, t) * 0.16 + tone(752, t) * 0.05;
+      return chord * (0.8 + 0.2 * tone(9, t)) + a(noise(), 240, 0.7).low * 0.5 + b(noise(), 1500, 0.35).band * 0.14;
+    };
+  }),
+  /** Tail of the board smacking the ground. */
+  pop: make(0.16, 0.9, (sr) => {
+    const [s, f] = [glide(sr), svf(sr)];
+    return (t) => s(190 + 260 * decay(t, 0.008)) * decay(t, 0.022) + f(noise(), 1900, 0.4).band * decay(t, 0.012) * 1.2;
+  }),
   scrape: loop(0.9, 0.7, (sr) => {
     const [a, b] = [svf(sr), svf(sr)];
     return (t) => {

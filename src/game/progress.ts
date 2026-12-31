@@ -21,15 +21,18 @@ interface Progress {
   kills: number;
   tracks: Partial<Record<RaceTrackId, TrackRecord>>;
   paint: Partial<Record<CarTypeId, string>>;
+  /** Best skateboard score of each track. */
+  skate: Partial<Record<RaceTrackId, number>>;
 }
 
-const progress: Progress = { races: 0, podiums: 0, battleWins: 0, kills: 0, tracks: {}, paint: {} };
+const progress: Progress = { races: 0, podiums: 0, battleWins: 0, kills: 0, tracks: {}, paint: {}, skate: {} };
 try {
   const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
   for (const k of ['races', 'podiums', 'battleWins', 'kills'] as const) {
     if (Number.isFinite(saved[k])) progress[k] = saved[k];
   }
   Object.assign(progress.paint, saved.paint);
+  for (const id of TRACK_IDS) if (Number(saved.skate?.[id]) > 0) progress.skate[id] = Number(saved.skate[id]);
   for (const id of TRACK_IDS) {
     const r = saved.tracks?.[id];
     if (r) progress.tracks[id] = { lap: Number(r.lap) || null, race: Number(r.race) || null, wins: Number(r.wins) || 0 };
@@ -178,4 +181,45 @@ export function recordBattle(won: boolean, kills: number): string[] {
     if (won) progress.battleWins++;
     progress.kills += kills;
   });
+}
+
+/** Skateboard scores for gold, silver and bronze. */
+const SKATE_GOALS: Record<RaceTrackId, [number, number, number]> = {
+  sunset_bay: [200000, 90000, 35000],
+  neon_canyon: [170000, 80000, 28000],
+  frost_peak: [130000, 60000, 25000],
+};
+
+export interface SkateResult {
+  score: number;
+  bestCombo: number;
+  orbs: number;
+  orbTotal: number;
+  time: number;
+  medal: Medal | null;
+  best: boolean;
+  record: number;
+  next: { name: string; score: number } | null;
+}
+
+export const skateRecord = (id: RaceTrackId): number | null => progress.skate[id] ?? null;
+
+export function skateMedal(id: RaceTrackId, score: number): Medal | null {
+  const [gold, silver, bronze] = SKATE_GOALS[id];
+  return score >= gold ? 'gold' : score >= silver ? 'silver' : score >= bronze ? 'bronze' : null;
+}
+
+export function nextSkateMedal(id: RaceTrackId, score: number): { name: string; score: number } | null {
+  const [gold, silver, bronze] = SKATE_GOALS[id];
+  if (score >= gold) return null;
+  return score >= silver ? { name: MEDAL_NAMES.gold, score: gold } : score >= bronze ? { name: MEDAL_NAMES.silver, score: silver } : { name: MEDAL_NAMES.bronze, score: bronze };
+}
+
+export function recordSkate(id: RaceTrackId, score: number): Pick<SkateResult, 'best' | 'record' | 'next'> {
+  const best = score > (progress.skate[id] ?? 0);
+  if (best) {
+    progress.skate[id] = score;
+    save();
+  }
+  return { best, record: progress.skate[id] ?? score, next: nextSkateMedal(id, score) };
 }

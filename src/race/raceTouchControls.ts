@@ -1,4 +1,4 @@
-import { icon } from '../ui/icons';
+import { icon, IconName } from '../ui/icons';
 import { touchSettings } from '../ui/touchSettings';
 import { RACE_ITEMS } from './raceConstants';
 import { RaceItemId } from './raceTypes';
@@ -22,7 +22,10 @@ export interface RaceTouchController {
  * - Left: slide the thumb sideways anywhere to steer (or two buttons, by choice in settings)
  * - Right: Large DRIFT button + ITEM button displaying current item icon
  */
-export function createRaceTouchControls(container: HTMLElement): RaceTouchController {
+export function createRaceTouchControls(
+  container: HTMLElement,
+  labels?: Record<'item' | 'drift', { icon: IconName; label: string }>
+): RaceTouchController {
   const layer = document.createElement('div');
   layer.className = 'race-touch-layer';
   layer.innerHTML = `
@@ -40,13 +43,13 @@ export function createRaceTouchControls(container: HTMLElement): RaceTouchContro
     </div>
 
     <div class="race-touch-right pointer-auto">
-      <button id="rt-item" class="race-touch-action item-btn" aria-label="Dùng đạo cụ">
-        <span id="rt-item-icon" class="rt-icon">${icon('crate')}</span>
-        <span id="rt-item-sub" class="rt-sub">Đạo cụ</span>
+      <button id="rt-item" class="race-touch-action item-btn" aria-label="${labels?.item.label ?? 'Dùng đạo cụ'}">
+        <span id="rt-item-icon" class="rt-icon">${icon(labels?.item.icon ?? 'crate')}</span>
+        <span id="rt-item-sub" class="rt-sub">${labels?.item.label ?? 'Đạo cụ'}</span>
       </button>
-      <button id="rt-drift" class="race-touch-action drift-btn" aria-label="Drift">
-        <span class="rt-icon">${icon('drift')}</span>
-        <span class="rt-sub">Drift</span>
+      <button id="rt-drift" class="race-touch-action drift-btn" aria-label="${labels?.drift.label ?? 'Drift'}">
+        <span class="rt-icon">${icon(labels?.drift.icon ?? 'drift')}</span>
+        <span class="rt-sub">${labels?.drift.label ?? 'Drift'}</span>
       </button>
     </div>
   `;

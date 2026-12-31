@@ -1,4 +1,8 @@
 import { Tour } from './race/tour';
+import { TimeOfDay } from './race/shaders/mood';
+import { SkateGame } from './skate/skateGame';
+import { BOARDS, OUTFITS } from './skate/riderStyle';
+import { SkaterModel } from './skate/skaterModel';
 import { disposeGroupResources } from './race/disposeGroup';
 import * as THREE from 'three';
 import './style.css';
@@ -68,9 +72,13 @@ const raceManager = new RaceManager(gfx.scene, particles, audio);
 // Multiplayer Lobby UI state
 const initialUrlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase().slice(0, 6) || '';
 
-type GameMode = 'menu' | 'touring' | 'playing' | 'racing' | 'ended' | 'exited';
+type GameMode = 'menu' | 'touring' | 'skating' | 'playing' | 'racing' | 'ended' | 'exited';
 let mode: GameMode = 'menu';
 let tour: Tour | null = null;
+let skate: SkateGame | null = null;
+let skateTime: TimeOfDay = 'dusk';
+let outfit = OUTFITS.find((o) => o.id === localStorage.getItem('apex_outfit')) ?? OUTFITS[0];
+let board = (BOARDS.find((b) => b.id === localStorage.getItem('apex_board')) ?? BOARDS[0]).id;
 let playMode: PlayModeType = initialUrlRoom.length >= 4 ? 'battle' : 'race';
 let selectedTrack: RaceTrackId = 'sunset_bay';
 let selectedCar: CarTypeId = 'buggy';
@@ -178,11 +186,36 @@ document.getElementById('btn-force-landscape')?.addEventListener('click', () => 
 
 // 3D Preview Car on Center Podium in Menu
 let previewRig: ChibiCarRig | null = null;
-function setPreviewCar(type: CarTypeId) {
+let previewSkater: SkaterModel | null = null;
+
+function clearPreview() {
   if (previewRig) {
     gfx.scene.remove(previewRig.root);
     disposeGroupResources(previewRig.root);
+    previewRig = null;
   }
+  if (previewSkater) {
+    for (const o of [previewSkater.root, previewSkater.loose]) {
+      gfx.scene.remove(o);
+      disposeGroupResources(o);
+    }
+    previewSkater = null;
+  }
+}
+
+function setPreview() {
+  if (playMode !== 'skate') {
+    setPreviewCar(selectedCar);
+    return;
+  }
+  clearPreview();
+  previewSkater = new SkaterModel(outfit, board);
+  previewSkater.root.scale.setScalar(1.6);
+  gfx.scene.add(previewSkater.root, previewSkater.loose);
+}
+
+function setPreviewCar(type: CarTypeId) {
+  clearPreview();
   const { color, accent } = carColors(type);
   previewRig = buildChibiCar(type, color, accent, '01');
   previewRig.setArmed(playMode === 'battle');
@@ -238,6 +271,8 @@ document.addEventListener('click', (e) => {
 function exitGame() {
   tour?.destroy();
   tour = null;
+  skate?.destroy();
+  skate = null;
   mode = 'exited';
   paused = false;
   keys.clear();
@@ -277,6 +312,9 @@ function renderCurrentStartMenu() {
       playMode,
       selectedTrack,
       selectedCar,
+      skateTime,
+      outfit: outfit.id,
+      board,
       playerName,
       mpModalOpen,
       roomCode: mp.roomCode,
@@ -291,7 +329,7 @@ function renderCurrentStartMenu() {
     {
       onSelectPlayMode: (nextPlayMode) => {
         playMode = nextPlayMode;
-        if (previewRig) previewRig.setArmed(playMode === 'battle');
+        setPreview();
         renderCurrentStartMenu();
       },
       onSelectTrack: (trackId) => {
@@ -330,6 +368,23 @@ function renderCurrentStartMenu() {
         startRaceGame();
       },
       onStartTour: startTour,
+      onStartSkate: startSkate,
+      onSelectSkateTime: (time) => {
+        skateTime = time;
+        renderCurrentStartMenu();
+      },
+      onSelectBoard: (id) => {
+        board = id;
+        localStorage.setItem('apex_board', id);
+        setPreview();
+        renderCurrentStartMenu();
+      },
+      onSelectOutfit: (id) => {
+        outfit = OUTFITS.find((o) => o.id === id)!;
+        localStorage.setItem('apex_outfit', id);
+        setPreview();
+        renderCurrentStartMenu();
+      },
       onOpenMultiplayer: () => {
         mpModalOpen = true;
         lobbyError = '';
@@ -352,7 +407,7 @@ function renderCurrentStartMenu() {
         lobbyError = '';
         lobbyStatus = 'Đang khởi tạo phòng WebRTC...';
         renderCurrentStartMenu();
-        mp.game = { mode: playMode, track: selectedTrack };
+        mp.game = { mode: playMode === 'battle' ? 'battle' : 'race', track: selectedTrack };
         try {
           await mp.createRoom(playerName || 'HOST-01', selectedCar, selectedPaint(selectedCar).id);
           lobbyStatus = '';
@@ -425,6 +480,8 @@ function renderCurrentStartMenu() {
 function showMenu() {
   tour?.destroy();
   tour = null;
+  skate?.destroy();
+  skate = null;
   mode = 'menu';
   paused = false;
   audio.stopDriving();
@@ -444,7 +501,7 @@ function showMenu() {
   match.cleanup();
   raceManager.cleanup();
   setWorldVisibility('battle');
-  setPreviewCar(selectedCar);
+  setPreview();
   renderCurrentStartMenu();
 }
 
@@ -460,11 +517,7 @@ function startRaceGame(start = () => raceManager.startRace(selectedCar, playerNa
       requestFullscreenAndLandscape();
     }
   }
-  if (previewRig) {
-    gfx.scene.remove(previewRig.root);
-    disposeGroupResources(previewRig.root);
-    previewRig = null;
-  }
+  clearPreview();
   if (touchControls) {
     touchControls.destroy();
     touchControls = null;
@@ -510,6 +563,41 @@ function startRaceGame(start = () => raceManager.startRace(selectedCar, playerNa
 
 /** Drive, park and look around: the selected track without rivals or a clock. */
 function startTour() {
+  enterTrackAlone();
+  raceManager.startTour(selectedCar, playerName);
+  mode = 'touring';
+  tour = new Tour(uiRoot, raceManager, gfx, {
+    onHour: setTrackHour,
+    onToggleMute: () => audio.toggleMute(),
+    onToggleFullscreen: toggleFullscreen,
+    onExit: showMenu,
+  });
+}
+
+/** One rider on a board, tricks and rails of light above the scenery. */
+function startSkate(endless: boolean) {
+  enterTrackAlone();
+  raceManager.startEmpty();
+  mode = 'skating';
+  skate = new SkateGame(uiRoot, raceManager, gfx, particles, audio, outfit, board, skateTime, endless, {
+    onHour: (time) => {
+      skateTime = time;
+      setTrackHour(time);
+    },
+    onToggleMute: () => audio.toggleMute(),
+    onToggleFullscreen: toggleFullscreen,
+    onExit: showMenu,
+  });
+}
+
+function setTrackHour(time: TimeOfDay) {
+  const world = TRACK_WORLDS[selectedTrack];
+  gfx.setEnvironmentMode(world, time);
+  raceManager.setHour(time);
+  particles.setMood(time === 'night' ? 'night' : world === 'race_alpine' ? 'snow' : 'dusk');
+}
+
+function enterTrackAlone() {
   mp.leaveRoom(true);
   mpModalOpen = false;
   audio.unlock();
@@ -518,30 +606,13 @@ function startTour() {
     if (isStandalonePWA()) lockLandscapeOnly();
     else requestFullscreenAndLandscape();
   }
-  if (previewRig) {
-    gfx.scene.remove(previewRig.root);
-    disposeGroupResources(previewRig.root);
-    previewRig = null;
-  }
+  clearPreview();
   match.cleanup();
   raceManager.loadTrack(selectedTrack);
-  const world = TRACK_WORLDS[selectedTrack];
-  setWorldVisibility(world);
+  setWorldVisibility(TRACK_WORLDS[selectedTrack]);
   audio.setPaused(false);
   audio.setCrowd(0);
   audio.playMusic(selectedTrack);
-  raceManager.startTour(selectedCar, playerName);
-  mode = 'touring';
-  tour = new Tour(uiRoot, raceManager, gfx, {
-    onHour: (time) => {
-      gfx.setEnvironmentMode(world, time);
-      raceManager.setHour(time);
-      particles.setMood(time === 'night' ? 'night' : world === 'race_alpine' ? 'snow' : 'dusk');
-    },
-    onToggleMute: () => audio.toggleMute(),
-    onToggleFullscreen: toggleFullscreen,
-    onExit: showMenu,
-  });
 }
 
 let raceResults: { refresh: () => void } | null = null;
@@ -583,11 +654,7 @@ function prepareMatchHUD() {
       requestFullscreenAndLandscape();
     }
   }
-  if (previewRig) {
-    gfx.scene.remove(previewRig.root);
-    disposeGroupResources(previewRig.root);
-    previewRig = null;
-  }
+  clearPreview();
   if (touchControls) {
     touchControls.destroy();
     touchControls = null;
@@ -682,6 +749,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (paused) return;
+  if (mode === 'skating' && !e.repeat) skate?.onKey(code);
   if (mode === 'touring') {
     if (code === 'Escape') showMenu();
     else if (!e.repeat) tour?.onKey(code);
@@ -729,6 +797,7 @@ preloadVehicleModels().then(() => {
 
 let lastTime = performance.now();
 let menuElapsed = 0;
+const STILL = new THREE.Vector3();
 
 function animate(now: number) {
   requestAnimationFrame(animate);
@@ -742,6 +811,12 @@ function animate(now: number) {
     if (previewRig) {
       previewRig.root.rotation.y = menuElapsed * 0.65;
       previewRig.updateVisuals(dt, menuElapsed, 10, 0, false, 0);
+    }
+    if (previewSkater) {
+      previewSkater.root.rotation.y = menuElapsed * 0.5;
+      previewSkater.update(dt, {
+        stance: 'ride', lean: 0, load: 0, thrust: 0, onRail: false, spin: 0, flip: 0, boardPitch: 0, wobble: 0.01, velocity: STILL, streak: 0.2,
+      });
     }
     gfx.camera.position.lerp(new THREE.Vector3(0, 2.7, 9.8), dt * 4);
     camLook.lerp(new THREE.Vector3(0, 0.1, 0), dt * 4);
@@ -862,6 +937,8 @@ function animate(now: number) {
     }
 
     gfx.updateShadowTarget(raceManager.player.x, raceManager.player.z);
+  } else if (mode === 'skating' && skate) {
+    if (!isFrozen()) skate.update(dt, keys);
   } else if (mode === 'touring' && tour) {
     if (!isFrozen()) tour.update(dt, keys);
   } else if (mode === 'ended' && raceManager.link && raceHud) {

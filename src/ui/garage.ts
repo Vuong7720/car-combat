@@ -1,5 +1,5 @@
 import { CarTypeId } from '../config/constants';
-import { Medal, MEDAL_NAMES, medalFor, nextMedal, PAINTS, carColors, selectedPaint, trackRecord } from '../game/progress';
+import { Medal, MEDAL_NAMES, medalFor, nextMedal, PAINTS, carColors, selectedPaint, skateMedal, nextSkateMedal, skateRecord, trackRecord } from '../game/progress';
 import { RaceTrackId } from '../race/raceTypes';
 import { icon } from './icons';
 
@@ -16,6 +16,13 @@ export function trackRecordHtml(id: RaceTrackId): string {
   const { lap } = trackRecord(id);
   if (lap === null) return `Đồng: dưới ${nextMedal(id)!.lap}s`;
   return `<b>${seconds(lap)}s</b>${medalTag(medalFor(id, lap))}`;
+}
+
+export function skateRecordHtml(id: RaceTrackId): string {
+  const best = skateRecord(id);
+  const n = (v: number) => v.toLocaleString('vi-VN');
+  if (best === null) return `Đồng: ${n(nextSkateMedal(id, 0)!.score)} điểm`;
+  return `<b>${n(best)}</b>${medalTag(skateMedal(id, best))}`;
 }
 
 export function paintRowHtml(car: CarTypeId): string {

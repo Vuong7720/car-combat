@@ -1,3 +1,4 @@
+import type { TimeOfDay } from '../race/shaders/mood';
 import { audioPrefs } from '../audio/prefs';
 
 /** Line icons drawn on a 24×24 grid. They inherit the text colour and size of their parent. */
@@ -37,6 +38,9 @@ const PATHS = {
   camera: '<path d="M3.500 7.500H8l1.500-2.500h5L16 7.500h4.500v11.500h-17z"/><circle cx="12" cy="13" r="3.400"/>',
   eye: '<path d="M2.500 12C5 7.500 8.200 5.500 12 5.500s7 2 9.500 6.500c-2.500 4.500-5.700 6.500-9.500 6.500S5 16.500 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
   park: '<path d="M8.500 20V4.500h4.800a4.300 4.300 0 010 8.600H8.500" stroke-width="2.600"/>',
+  board: '<path d="M2.500 9.500c1.500 2.500 3 3 5 3h9c2 0 3.500-.5 5-3"/><circle cx="7.500" cy="16" r="1.900"/><circle cx="16.500" cy="16" r="1.900"/>',
+  jump: '<path d="M5 19.500h14M12 15.500v-11M7 9.500l5-5 5 5"/>',
+  orb: '<circle cx="12" cy="12" r="3.600" fill="currentColor"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21"/>',
   drift: '<path d="M4 20c0-6 3-9 8-9h7M15 6.500l4.500 4.500L15 15.500M9 20c0-3 1-4.500 3.500-4.500"/>',
   phone: '<path d="M7 2.500h10v19H7zM10.500 18.500h3"/>',
   crate: '<path d="M4 7.500L12 3l8 4.500v9L12 21l-8-4.500zM4 7.500l8 4.500 8-4.500M12 12v9"/>',
@@ -66,3 +70,8 @@ export const qualityLabel = (quality: 'high' | 'smooth') => `${icon('sliders')}�
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
+
+export const HOURS: [TimeOfDay, string][] = [['dawn', 'Bình minh'], ['day', 'Ban ngày'], ['dusk', 'Hoàng hôn'], ['night', 'Đêm']];
+
+export const hourButtons = (selected?: TimeOfDay) =>
+  HOURS.map(([id, name]) => `<button data-hour="${id}" aria-pressed="${id === selected}" title="${name}">${icon(id)}<span>${name}</span></button>`).join('');

@@ -6,17 +6,23 @@ import { RaceTrackId } from '../race/raceTypes';
 import { escapeHtml, icon, musicButton, muteLabel, qualityLabel } from './icons';
 import { bindTouchSettings, touchSettingButtons, touchSettings } from './touchSettings';
 import { carColors, carLock } from '../game/progress';
-import { bindPaintRow, paintRowHtml, trackRecordHtml, unlockedHtml } from './garage';
+import { BoardId, BOARDS, OUTFITS } from '../skate/riderStyle';
+import { TimeOfDay } from '../race/shaders/mood';
+import { hourButtons } from './icons';
+import { bindPaintRow, paintRowHtml, skateRecordHtml, trackRecordHtml, unlockedHtml } from './garage';
 import { trackMapSvg } from './trackMap';
 import { isTouchDevice } from '../utils/mobile';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
-export type PlayModeType = 'battle' | 'race';
+export type PlayModeType = 'battle' | 'race' | 'skate';
 
 export interface StartMenuState {
   playMode: PlayModeType;
   selectedTrack: RaceTrackId;
   selectedCar: CarTypeId;
+  skateTime: TimeOfDay;
+  outfit: string;
+  board: BoardId;
   playerName: string;
   mpModalOpen: boolean;
   roomCode: string;
@@ -38,6 +44,10 @@ export interface StartMenuCallbacks {
   onStartSolo: () => void;
   onStartRace: () => void;
   onStartTour: () => void;
+  onSelectSkateTime: (time: TimeOfDay) => void;
+  onSelectOutfit: (id: string) => void;
+  onSelectBoard: (id: BoardId) => void;
+  onStartSkate: (endless: boolean) => void;
   onOpenMultiplayer: () => void;
   onCloseMultiplayer: () => void;
   onCreateRoom: () => void;
@@ -71,6 +81,7 @@ export function renderStartMenu(
 ) {
   const { playMode, selectedTrack, selectedCar, playerName, mpModalOpen, roomCode, joinCodePrefill, role, myId, lobbyPlayers, roomPlaying, lobbyStatus, lobbyError } = state;
   const isRace = playMode === 'race';
+  const isSkate = playMode === 'skate';
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
   const selectedLock = isRace ? carLock(selectedCar) : null;
@@ -81,7 +92,13 @@ export function renderStartMenu(
   const inRoom = roomCode.length > 0 && (role === 'host' || role === 'client');
 
   const row = (keys: string, what: string) => `<div>${keys} ${what}</div>`;
-  const controlsHint = isRace
+  const skateHint = touch
+    ? row('<b>Vuốt nửa trái</b>', 'để lái, trên không thì xoay người.') + row('<b>Nhảy</b>', 'bấm lần nữa khi đang bay để lật ván.') + row('<b>Giữ Lướt</b>', 'để trượt ngang, trên không thì bắt ván.')
+    : row('<kbd>A</kbd> <kbd>D</kbd>', 'lái, trên không thì xoay người') + row('<kbd>Space</kbd>', 'nhảy, bấm lần nữa khi đang bay để lật ván') +
+      row('<kbd>Shift</kbd>', 'trượt ngang, trên không thì bắt ván') + row('<kbd>W</kbd> <kbd>S</kbd>', 'cúi tăng tốc, phanh') + row('<kbd>P</kbd>', 'chụp ảnh');
+  const controlsHint = isSkate
+    ? skateHint + row('Đi qua <b>vòng sáng</b>', 'để lên đường ray trên trời.')
+    : isRace
     ? touch
       ? row('Xe tự tăng ga.', '') +
         (touchSettings.steer === 'slide'
@@ -200,10 +217,11 @@ export function renderStartMenu(
     <div class="menu-overlay">
       <div class="menu-header">
         <div class="brand-block">
-          <div class="game-title">${isRace ? 'Apex Grand Prix' : 'Apex Bounty Arena'}</div>
+          <div class="game-title">${isRace ? 'Apex Grand Prix' : isSkate ? 'Apex Sky Skate' : 'Apex Bounty Arena'}</div>
           <div class="mode-switcher pointer-auto">
             <button id="btn-mode-race" class="mode-tab ${isRace ? 'active' : ''}">Đua Grand Prix</button>
-            <button id="btn-mode-battle" class="mode-tab ${!isRace ? 'active' : ''}">Đấu trường</button>
+            <button id="btn-mode-battle" class="mode-tab ${playMode === 'battle' ? 'active' : ''}">Đấu trường</button>
+            <button id="btn-mode-skate" class="mode-tab ${isSkate ? 'active' : ''}">Trượt ván</button>
           </div>
         </div>
         <div class="header-right-bar pointer-auto">
@@ -274,8 +292,16 @@ export function renderStartMenu(
 
       <div class="menu-bottom">
         <div class="garage">
-        ${paintRowHtml(selectedCar)}
-        <div class="car-cards pointer-auto">
+        ${
+          isSkate
+            ? `<div class="outfits pointer-auto">${OUTFITS.map(
+                (o) => `<button class="outfit ${o.id === state.outfit ? 'selected' : ''}" data-outfit="${o.id}" aria-pressed="${o.id === state.outfit}">
+                  <span class="outfit-dots">${[o.robe, o.lining, o.metal, o.glow].map((c) => `<i style="background:${c}"></i>`).join('')}</span>${o.name}</button>`
+              ).join('')}</div>
+              <div class="outfits boards pointer-auto">${BOARDS.map((b) => `<button class="outfit ${b.id === state.board ? 'selected' : ''}" data-board="${b.id}" aria-pressed="${b.id === state.board}">${b.name}</button>`).join('')}</div>`
+            : paintRowHtml(selectedCar)
+        }
+        <div class="car-cards pointer-auto" ${isSkate ? 'hidden' : ''}>
           ${carIds
             .map((id) => {
               const c = CAR_SPECS[id];
@@ -309,7 +335,7 @@ export function renderStartMenu(
 
         <div class="play-cta-box pointer-auto">
           ${
-            isRace
+            isRace || isSkate
               ? `
                 <div class="track-cards-row">
                   ${TRACK_IDS.map(
@@ -318,12 +344,14 @@ export function renderStartMenu(
                         ${trackMapSvg(id)}
                         <div class="track-mini-title">${RACE_TRACKS[id].name}</div>
                         <div class="track-mini-meta">${RACE_TRACKS[id].subtitle}</div>
-                        <div class="track-mini-record">${trackRecordHtml(id)}</div>
+                        <div class="track-mini-record">${isSkate ? skateRecordHtml(id) : trackRecordHtml(id)}</div>
                       </button>
                     `
                   ).join('')}
                 </div>
-                <div class="track-note-row"><div class="track-note">${RACE_CONFIG.TOTAL_LAPS} vòng, ${RACE_CONFIG.RACER_COUNT} tay đua.</div><button id="btn-play-tour" class="btn tour-btn">${icon('eye')}Ngắm cảnh</button></div>
+                ${
+                  isSkate ? `<div class="tour-group skate-hours">${hourButtons(state.skateTime)}</div>` : `<div class="track-note-row"><div class="track-note">${RACE_CONFIG.TOTAL_LAPS} vòng, ${RACE_CONFIG.RACER_COUNT} tay đua.</div><button id="btn-play-tour" class="btn tour-btn">${icon('eye')}Ngắm cảnh</button></div>`
+                }
               `
               : `
                 <div class="panel weapon-info">
@@ -334,7 +362,10 @@ export function renderStartMenu(
           }
           <div class="mode-cta-row">
             ${
-              isRace
+              isSkate
+                ? `<button id="btn-play-skate" class="btn play-btn">Tính điểm</button>
+                   <button id="btn-skate-free" class="btn mp-btn">${icon('eye')}Thong dong</button>`
+                : isRace
                 ? selectedLock
                   ? `<button class="btn play-btn" disabled>${icon('lock')}${selectedLock}</button>`
                   : `<button id="btn-play-race" class="btn play-btn">Bắt đầu đua</button>
@@ -387,6 +418,12 @@ export function renderStartMenu(
   root.querySelector('#btn-mode-battle')?.addEventListener('click', () => cb.onSelectPlayMode('battle'));
   root.querySelector('#btn-mode-race')?.addEventListener('click', () => cb.onSelectPlayMode('race'));
   root.querySelector('#btn-play-race')?.addEventListener('click', cb.onStartRace);
+  root.querySelector('#btn-mode-skate')?.addEventListener('click', () => cb.onSelectPlayMode('skate'));
+  root.querySelector('#btn-play-skate')?.addEventListener('click', () => cb.onStartSkate(false));
+  root.querySelector('#btn-skate-free')?.addEventListener('click', () => cb.onStartSkate(true));
+  root.querySelectorAll<HTMLElement>('[data-outfit]').forEach((el) => el.addEventListener('click', () => cb.onSelectOutfit(el.dataset.outfit!)));
+  root.querySelectorAll<HTMLElement>('[data-board]').forEach((el) => el.addEventListener('click', () => cb.onSelectBoard(el.dataset.board as BoardId)));
+  root.querySelectorAll<HTMLElement>('[data-hour]').forEach((el) => el.addEventListener('click', () => cb.onSelectSkateTime(el.dataset.hour as TimeOfDay)));
   root.querySelector('#btn-play-tour')?.addEventListener('click', cb.onStartTour);
   root.querySelector('#btn-play-solo')?.addEventListener('click', cb.onStartSolo);
   root.querySelector('#btn-open-mp')?.addEventListener('click', cb.onOpenMultiplayer);
@@ -411,7 +448,7 @@ export function renderStartMenu(
   });
 
   root.querySelectorAll<HTMLElement>('[data-room-mode]').forEach((el) =>
-    el.addEventListener('click', () => cb.onSetRoomGame({ mode: el.dataset.roomMode as PlayModeType, track: selectedTrack }))
+    el.addEventListener('click', () => cb.onSetRoomGame({ mode: el.dataset.roomMode as RoomGame['mode'], track: selectedTrack }))
   );
   root.querySelectorAll<HTMLElement>('[data-room-track]').forEach((el) =>
     el.addEventListener('click', () => cb.onSetRoomGame({ mode: 'race', track: el.dataset.roomTrack as RaceTrackId }))

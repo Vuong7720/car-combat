@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { audioPrefs } from '../audio/prefs';
 import { SceneGraphics } from '../scene/lighting';
-import { icon, IconName, musicButton } from '../ui/icons';
+import { HOURS, icon, IconName, musicButton } from '../ui/icons';
 import { isTouchDevice } from '../utils/mobile';
 import { RACE_CONFIG, RACE_TRACKS } from './raceConstants';
 import { RaceManager } from './raceManager';
@@ -14,7 +14,6 @@ import { touchSettings } from '../ui/touchSettings';
 
 type Drive = 'auto' | 'manual' | 'parked';
 
-const HOURS: [TimeOfDay, string][] = [['dawn', 'Bình minh'], ['day', 'Ban ngày'], ['dusk', 'Hoàng hôn'], ['night', 'Đêm']];
 const DRIVES: [Drive, string, IconName][] = [['auto', 'Tự lái', 'assist'], ['manual', 'Cầm lái', 'steer'], ['parked', 'Đỗ xe', 'park']];
 
 /** Viewpoints: park at the road nearest to `from` and look towards `look`. */

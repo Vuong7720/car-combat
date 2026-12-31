@@ -2363,3 +2363,336 @@ body.is-touch .tour-music {
     opacity: 0;
   }
 }
+
+/* ---------- Skateboard ---------- */
+.skate,
+.skate-ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.skate-ui {
+  z-index: 25;
+}
+
+.skate.covered .skate-combo,
+.skate.covered .skate-keys,
+.skate.covered .race-top-right,
+.skate.covered .race-touch-layer {
+  visibility: hidden;
+}
+
+.skate-progress {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.skate-progress i,
+.skate-rest i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+}
+
+.skate-top {
+  position: absolute;
+  top: calc(16px + var(--safe-t));
+  left: calc(20px + var(--safe-l));
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+
+.skate-score {
+  font: italic 700 2.7rem/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.skate-orbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font: 600 1.15rem var(--display);
+  color: var(--accent);
+}
+
+.skate-combo {
+  position: absolute;
+  left: 50%;
+  bottom: calc(46px + var(--safe-b));
+  width: min(560px, 70vw);
+  text-align: center;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.25s;
+}
+
+.skate-combo.on {
+  opacity: 1;
+}
+
+.skate-names {
+  height: 1.5em;
+  overflow: hidden;
+  font: 600 1.1rem/1.5 var(--display);
+  white-space: nowrap;
+}
+
+.skate-names span + span::before {
+  margin: 0 7px;
+  content: '+';
+  opacity: 0.6;
+}
+
+.skate-sum {
+  font: italic 700 2.1rem/1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.skate-sum em {
+  margin-left: 10px;
+  color: var(--accent);
+}
+
+.skate-rest {
+  width: 170px;
+  height: 3px;
+  margin: 5px auto 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.skate-place {
+  position: absolute;
+  top: 21%;
+  left: 0;
+  right: 0;
+  font: italic 700 2.5rem/1.1 var(--display);
+  text-align: center;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+}
+
+.skate-place.big {
+  font-size: 3.1rem;
+}
+
+.skate-place.gain {
+  color: var(--accent);
+}
+
+.skate-place.on {
+  animation: skate-place 1.9s ease-out;
+}
+
+@keyframes skate-place {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  12%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.skate-keys {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(14px + var(--safe-b));
+  font-size: 0.92rem;
+  text-align: center;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.8);
+}
+
+.skate-keys span {
+  animation: tour-hint 11s ease-in forwards;
+}
+
+.skate-panel .panel {
+  text-align: center;
+}
+
+.skate-panel .menu-guide-box {
+  text-align: left;
+}
+
+.skate-hours {
+  align-self: stretch;
+}
+
+.skate-hours button {
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  padding-inline: 6px;
+}
+
+.play-cta-box .skate-hours {
+  pointer-events: auto;
+}
+
+.skate-final {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font: italic 700 3.2rem/1.1 var(--display);
+}
+
+.skate-stats {
+  display: flex;
+  justify-content: center;
+  gap: 34px;
+  margin: 12px 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.skate-stats b {
+  display: block;
+  font: italic 700 1.6rem var(--display);
+  color: var(--text);
+}
+
+.outfits {
+  display: flex;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  pointer-events: auto;
+}
+
+.outfit {
+  padding: 11px 18px;
+  font: italic 700 1.1rem var(--display);
+  color: var(--text);
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  border-top: 3px solid transparent;
+  cursor: pointer;
+}
+
+.outfit + .outfit {
+  border-left: 1px solid var(--line);
+}
+
+.outfit.selected {
+  background: rgba(255, 255, 255, 0.08);
+  border-top-color: var(--accent);
+}
+
+.outfit-dots {
+  display: flex;
+  margin-bottom: 6px;
+}
+
+.outfit-dots i {
+  width: 24px;
+  height: 14px;
+}
+
+body.is-touch .skate-score {
+  font-size: 1.9rem;
+}
+
+body.is-touch .skate-combo {
+  bottom: calc(26px + var(--safe-b));
+  width: 44vw;
+}
+
+body.is-touch .skate-sum {
+  font-size: 1.5rem;
+}
+
+body.is-touch .skate-names {
+  font-size: 0.92rem;
+}
+
+body.is-touch .skate-keys {
+  bottom: auto;
+  top: calc(64px + var(--safe-t));
+  font-size: 0.82rem;
+}
+
+body.is-touch .skate-place {
+  font-size: 1.7rem;
+}
+
+body.is-touch .outfit {
+  padding: 6px 10px;
+  font-size: 0.92rem;
+}
+
+body.is-touch .outfit-dots i {
+  width: 15px;
+  height: 9px;
+}
+
+body.is-touch .play-cta-box .skate-hours button {
+  min-height: 34px;
+  font-size: 0.86rem;
+}
+
+body.is-touch .play-cta-box .skate-hours svg {
+  display: none;
+}
+
+.car-cards[hidden] {
+  display: none;
+}
+
+.skate-panel .pause-card {
+  width: min(480px, 94vw);
+  max-width: none;
+}
+
+.skate-panel .skate-hours {
+  margin: 12px 0;
+}
+
+.skate-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.skate-actions .btn {
+  flex: 1;
+  margin: 0;
+}
+
+.outfits {
+  width: fit-content;
+}
+
+body.is-touch .skate-place {
+  top: 33%;
+}
+
+body.is-touch .skate-panel .menu-guide-box {
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.boards {
+  margin-top: 7px;
+}
+
+.boards .outfit {
+  padding-block: 7px;
+}
+
+body.is-touch .boards {
+  margin-top: 5px;
+}

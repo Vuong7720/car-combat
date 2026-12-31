@@ -244,6 +244,22 @@ export class RaceManager {
     this.itemSystem.group.visible = false;
   }
 
+  /** The track with nobody on it, for the skateboard. */
+  startEmpty() {
+    this.link = null;
+    this.cleanupCars();
+    this.itemSystem.reset();
+    this.itemSystem.group.visible = false;
+    this.trackVisuals.setStartLights(0, true);
+    this.worldGroup.visible = true;
+  }
+
+  updateWorld(dt: number, camera: THREE.Camera) {
+    this.trackVisuals.update(performance.now() * 0.001);
+    this.particles.update(dt);
+    this.updateScenery(dt, camera);
+  }
+
   updateTour(dt: number) {
     const p = this.player;
     this.raceElapsed += dt;

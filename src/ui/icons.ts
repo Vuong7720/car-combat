@@ -22,6 +22,8 @@ const PATHS = {
   crown: '<path d="M4 18h16M4.500 15L3.500 7l5 3.500L12 5l3.500 5.500 5-3.500-1 8z"/>',
   warning: '<path d="M12 4l9 16H3zM12 10v4.500M12 17.300v.2"/>',
   arrow: '<path d="M4 5l16 7-16 7 4-7z" fill="currentColor" stroke="none"/>',
+  steer: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2.200"/><path d="M3.700 11h6M14.300 11h6M12 14.200v6"/>',
+  assist: '<path d="M7 21C7 14 17 13 17 3M12 21v-2M12 15.500v-2M12 10v-2M12 4.500v-1.500"/>',
   left: '<path d="M15 5l-7 7 7 7" stroke-width="2.800"/>',
   right: '<path d="M9 5l7 7-7 7" stroke-width="2.800"/>',
   drift: '<path d="M4 20c0-6 3-9 8-9h7M15 6.500l4.500 4.500L15 15.500M9 20c0-3 1-4.500 3.500-4.500"/>',

@@ -7,6 +7,8 @@ import { createArena } from './scene/arena';
 import { FloatingUISystem } from './scene/floatingUI';
 import { initSceneGraphics } from './scene/lighting';
 import { ParticleSystem } from './scene/particles';
+import { assistSteer } from './race/steerAssist';
+import { touchSettings } from './ui/touchSettings';
 import { HazardSystem } from './game/hazards';
 import { MatchManager } from './game/matchManager';
 import { PowerupSystem } from './game/powerups';
@@ -150,6 +152,8 @@ function setWorldVisibility(world: SceneEnvironmentMode) {
   props.group.visible = !isRaceWorld;
   raceManager.setVisible(isRaceWorld);
   gfx.setEnvironmentMode(world);
+  particles.clear();
+  particles.setMood(world === 'race_neon' ? 'night' : 'dusk');
 }
 
 function setPausedState(nextPaused: boolean) {
@@ -693,7 +697,9 @@ function animate(now: number) {
     if (touch && raceTouchControls) {
       const rt = raceTouchControls.getInput();
       throttle = 1; // Auto-accelerate on mobile
-      steer = rt.steer;
+      steer = touchSettings.assist
+        ? assistSteer(raceManager.player, raceManager.track, rt.steer)
+        : rt.steer;
       drift = rt.drift;
       if (rt.useItem) raceManager.player.itemUseQueued = true;
     }

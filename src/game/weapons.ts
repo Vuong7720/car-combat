@@ -183,7 +183,7 @@ export class WeaponSystem {
       emissiveIntensity: 2.2,
     });
     const thrustMat = new THREE.MeshBasicMaterial({
-      color: '#ffbe0b',
+      color: '#ffb238',
       transparent: true,
       opacity: 0.9,
       blending: THREE.AdditiveBlending,
@@ -270,7 +270,7 @@ export class WeaponSystem {
       targetX,
       targetZ,
       aoeRadius,
-      '#ff3b5c'
+      '#ff6250'
     );
 
     const bombGroup = new THREE.Group();
@@ -280,8 +280,8 @@ export class WeaponSystem {
       metalness: 0.72,
     });
     const bandMat = new THREE.MeshStandardMaterial({
-      color: '#ff3b5c',
-      emissive: '#ff3b5c',
+      color: '#ff6250',
+      emissive: '#ff6250',
       emissiveIntensity: 1.9,
       roughness: 0.2,
     });
@@ -374,7 +374,7 @@ export class WeaponSystem {
           // Lv3 Vortex Arc Pulse every 3.0s when enemies are nearby
           if (enemyInPulse && car.arcPulseCooldown <= 0) {
             car.arcPulseCooldown = 3.0;
-            cb.onExplosion(car.x, car.y + 0.6, car.z, '#00f5d4', 11.5);
+            cb.onExplosion(car.x, car.y + 0.6, car.z, '#8fe0ea', 11.5);
             cb.onSound('shoot_laser');
             for (const other of cars) {
               if (other.id === car.id || !other.alive || other.y > 2.0) continue;
@@ -429,8 +429,8 @@ export class WeaponSystem {
           metalness: 0.72,
         });
         const beaconMat = new THREE.MeshStandardMaterial({
-          color: '#ff3b5c',
-          emissive: '#ff3b5c',
+          color: '#ff6250',
+          emissive: '#ff6250',
           emissiveIntensity: 1.8,
         });
         mineGroup.add(new THREE.Mesh(this.mineGeo, casingMat));
@@ -482,8 +482,8 @@ export class WeaponSystem {
           const barrelSides =
             car.weaponLevel >= 3 ? [-0.26, 0.26] : [count % 2 === 0 ? 0.22 : -0.22];
           const boltSpeed = car.weaponLevel >= 2 ? 36 : 30;
-          const glowColor = car.weaponLevel >= 2 ? '#00f5d4' : '#ff9f1c';
-          const tailColor = car.weaponLevel >= 3 ? '#ffe066' : car.weaponLevel >= 2 ? '#38bdf8' : '#ffbe0b';
+          const glowColor = car.weaponLevel >= 2 ? '#8fe0ea' : '#ff9f1c';
+          const tailColor = car.weaponLevel >= 3 ? '#ffe066' : car.weaponLevel >= 2 ? '#38bdf8' : '#ffb238';
           const perBoltDmg = car.spec.weaponDamage * dmgMult * (car.weaponLevel >= 3 ? 0.68 : 1.0);
 
           for (const side of barrelSides) {
@@ -560,12 +560,12 @@ export class WeaponSystem {
                 metalness: 0.7,
               });
               const mNoseMat = new THREE.MeshStandardMaterial({
-                color: '#ff2a55',
-                emissive: '#ff2a55',
+                color: '#ff6250',
+                emissive: '#ff6250',
                 emissiveIntensity: 1.8,
               });
               const mThrustMat = new THREE.MeshBasicMaterial({
-                color: '#ffbe0b',
+                color: '#ffb238',
                 transparent: true,
                 opacity: 0.85,
                 blending: THREE.AdditiveBlending,
@@ -661,7 +661,7 @@ export class WeaponSystem {
               emissiveIntensity: 2.2,
             });
             const tailMat = new THREE.MeshBasicMaterial({
-              color: '#ffbe0b',
+              color: '#ffb238',
               transparent: true,
               opacity: 0.85,
               blending: THREE.AdditiveBlending,
@@ -721,7 +721,7 @@ export class WeaponSystem {
           );
           sightGeo.rotateX(Math.PI / 2);
           const sightMat = new THREE.MeshBasicMaterial({
-            color: car.weaponLevel >= 2 ? '#a855f7' : '#ff3b5c',
+            color: car.weaponLevel >= 2 ? '#b79bff' : '#ff6250',
             transparent: true,
             opacity: 0.58,
             blending: THREE.AdditiveBlending,
@@ -794,11 +794,11 @@ export class WeaponSystem {
       const sightMat = lc.sightMesh.material as THREE.MeshBasicMaterial;
       if (lc.timeLeft > lc.lockWindow) {
         lc.lockedYaw = owner.aimYaw + lc.spreadOffset;
-        sightMat.color.set('#ff3b5c');
+        sightMat.color.set('#ff6250');
         sightMat.opacity = 0.55;
         lc.sightMesh.scale.set(1, 1, 1);
       } else {
-        sightMat.color.set('#00f5d4');
+        sightMat.color.set('#8fe0ea');
         sightMat.opacity = 0.92;
         lc.sightMesh.scale.set(1.75, 1.75, 1);
       }
@@ -834,7 +834,7 @@ export class WeaponSystem {
                 other.x,
                 other.y + 1.1,
                 other.z,
-                lc.weaponLevel >= 3 ? '#a855f7' : '#00f5d4',
+                lc.weaponLevel >= 3 ? '#b79bff' : '#8fe0ea',
                 lc.weaponLevel >= 3 ? 3.8 : 2.4
               );
             }
@@ -863,7 +863,7 @@ export class WeaponSystem {
         const sheathGeo = new THREE.CylinderGeometry(sheathR, sheathR * 0.78, beamLen, 10);
         sheathGeo.rotateX(Math.PI / 2);
         const sheathMat = new THREE.MeshBasicMaterial({
-          color: lc.weaponLevel >= 2 ? '#a855f7' : '#00f5d4',
+          color: lc.weaponLevel >= 2 ? '#b79bff' : '#8fe0ea',
           transparent: true,
           opacity: 0.66,
           blending: THREE.AdditiveBlending,
@@ -882,7 +882,7 @@ export class WeaponSystem {
         }
 
         const ringMat = new THREE.MeshBasicMaterial({
-          color: lc.weaponLevel >= 3 ? '#00f5d4' : '#7dd3fc',
+          color: lc.weaponLevel >= 3 ? '#8fe0ea' : '#7dd3fc',
           transparent: true,
           opacity: 0.88,
           blending: THREE.AdditiveBlending,
@@ -906,7 +906,7 @@ export class WeaponSystem {
           maxLife: 0.26,
         });
 
-        cb.onMuzzleFlash(muzzleX, muzzleY, muzzleZ, lc.lockedYaw, '#00f5d4', 1.25);
+        cb.onMuzzleFlash(muzzleX, muzzleY, muzzleZ, lc.lockedYaw, '#8fe0ea', 1.25);
         cb.onSound('shoot_laser');
       }
     }
@@ -1012,7 +1012,7 @@ export class WeaponSystem {
 
       if (p.kind === 'bullet' && p.trailTimer <= 0) {
         p.trailTimer = 0.032;
-        cb.onTrail(p.x, p.y, p.z, '#ffbe0b', 0.22, 0.12, true);
+        cb.onTrail(p.x, p.y, p.z, '#ffb238', 0.22, 0.12, true);
       }
 
       p.x += p.vx * dt;
@@ -1076,7 +1076,7 @@ export class WeaponSystem {
 
       // Ground impact for Mortar & Bomb
       if ((p.kind === 'mortar' || p.kind === 'bomb') && p.y <= 0.25) {
-        cb.onExplosion(p.x, 0.2, p.z, p.kind === 'bomb' ? '#ff3b5c' : '#ff9f1c', p.aoeRadius * 1.35);
+        cb.onExplosion(p.x, 0.2, p.z, p.kind === 'bomb' ? '#ff6250' : '#ff9f1c', p.aoeRadius * 1.35);
         cb.onSound('explosion');
         for (const c of cars) {
           if (!c.alive || c.id === p.ownerId) continue;

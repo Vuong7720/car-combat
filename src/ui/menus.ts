@@ -4,6 +4,7 @@ import { LobbyPlayer, NetRole } from '../net/multiplayer';
 import { RACE_CAR_SPECS, RACE_CONFIG, RACE_TRACKS } from '../race/raceConstants';
 import { RaceTrackId } from '../race/raceTypes';
 import { escapeHtml, icon, muteLabel, qualityLabel } from './icons';
+import { bindTouchSettings, touchSettingButtons, touchSettings } from './touchSettings';
 import { trackMapSvg } from './trackMap';
 import { isTouchDevice } from '../utils/mobile';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
@@ -75,7 +76,10 @@ export function renderStartMenu(
   const row = (keys: string, what: string) => `<div>${keys} ${what}</div>`;
   const controlsHint = isRace
     ? touch
-      ? row('Xe tự tăng ga.', 'Hai nút bên trái để lái.') +
+      ? row('Xe tự tăng ga.', '') +
+        (touchSettings.steer === 'slide'
+          ? row('<b>Vuốt trái phải</b>', 'ở nửa trái màn hình để lái, vuốt xa thì cua gắt.')
+          : row('<b>Hai nút bên trái</b>', 'để lái.')) +
         row('<b>Giữ Drift</b>', 'rồi thả để bật turbo, giữ càng lâu càng mạnh.') +
         row('<b>Đạo cụ</b>', 'nhặt từ hộp trên đường, bấm nút để dùng.')
       : row('<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>', 'hoặc phím mũi tên để lái') +
@@ -213,6 +217,7 @@ export function renderStartMenu(
             <button id="btn-menu-quality" class="btn setting-pill">
               ${qualityLabel(quality)}
             </button>
+            ${touch && isRace ? touchSettingButtons('btn setting-pill') : ''}
             <button id="btn-menu-fullscreen" class="btn setting-pill">
               ${icon('fullscreen')}Toàn màn hình
             </button>
@@ -383,6 +388,8 @@ export function renderStartMenu(
     const nextMuted = cb.onToggleMute();
     btnMute.innerHTML = muteLabel(nextMuted);
   });
+
+  bindTouchSettings(root);
 
   const btnQuality = root.querySelector('#btn-menu-quality') as HTMLButtonElement | null;
   btnQuality?.addEventListener('click', () => {

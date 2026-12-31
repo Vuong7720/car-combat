@@ -2,6 +2,7 @@ import { RACE_CONFIG, RACE_ITEMS, RACE_TRACKS } from './raceConstants';
 import { RaceTrackSpline } from './trackSpline';
 import { RaceCarEntity, RaceTrackId } from './raceTypes';
 import { escapeHtml, icon, qualityLabel } from '../ui/icons';
+import { bindTouchSettings, touchSettingButtons } from '../ui/touchSettings';
 
 export interface RaceHUDController {
   update: (
@@ -111,6 +112,7 @@ export function createRaceHUD(
           <button id="race-btn-quality" class="btn pause-btn">
             ${qualityLabel(callbacks.initialQuality)}
           </button>
+          ${callbacks.isTouch ? touchSettingButtons('btn pause-btn') : ''}
           <button id="race-btn-menu" class="btn secondary-btn pause-btn">${icon('menu')}Về menu chính</button>
           <button id="race-btn-exit" class="btn exit-btn pause-btn">${icon('exit')}Thoát game</button>
         </div>
@@ -151,6 +153,8 @@ export function createRaceHUD(
   root.querySelector('#race-btn-restart')?.addEventListener('click', callbacks.onRestart);
   root.querySelector('#race-btn-menu')?.addEventListener('click', callbacks.onBackToMenu);
   root.querySelector('#race-btn-exit')?.addEventListener('click', callbacks.onExitGame);
+
+  bindTouchSettings(root);
 
   const btnQuality = root.querySelector('#race-btn-quality') as HTMLButtonElement;
   btnQuality.addEventListener('click', () => {

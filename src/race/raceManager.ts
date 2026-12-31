@@ -15,7 +15,11 @@ import { createRaceTrackVisuals, RaceTrackVisuals } from './trackMesh';
 import { RaceTrackSpline } from './trackSpline';
 import { RaceCarEntity, RaceTrackId } from './raceTypes';
 
+/** Same colours as the drift meter in the HUD. */
+const DRIFT_COLORS = { 1: '#8cc4ff', 2: '#ffb238', 3: '#cda6ff' } as const;
+
 export class RaceManager {
+  private airborneCars = new Set<string>();
   readonly worldGroup = new THREE.Group();
   track!: RaceTrackSpline;
   currentTrackId: RaceTrackId = 'sunset_bay';
@@ -317,30 +321,28 @@ export class RaceManager {
     // 3. Racing Physics & Drift Mini-Turbo
     stepRacePhysics(this.cars, this.track, dt, this.raceElapsed, this.raceStarted, {
       onDriftSparks: (car, tier) => {
-        const sparkColor = tier === 3 ? '#c084fc' : tier === 2 ? '#ff9f1c' : '#38bdf8';
-        const bx = car.x - Math.sin(car.yaw) * 1.9;
-        const bz = car.z - Math.cos(car.yaw) * 1.9;
-        this.particles.emitSparks(bx, car.y + 0.15, bz, 3, sparkColor);
+        const wheel = this.rearWheel(car, Math.random() < 0.5 ? -1 : 1);
+        this.particles.emitSparks(wheel.x, wheel.y + 0.15, wheel.z, 3, DRIFT_COLORS[tier], car.vx * 0.55, car.vz * 0.55, 0.7);
       },
       onMiniTurboRelease: (car, tier) => {
-        const col = tier === 3 ? '#c084fc' : tier === 2 ? '#ff9f1c' : '#00f5d4';
-        this.particles.emitShockwaveRing(car.x, car.y + 0.4, car.z, col, 6 + tier * 2);
-        this.particles.emitSparks(car.x, car.y + 0.5, car.z, 8, col);
+        for (const side of [-1, 1]) {
+          const wheel = this.rearWheel(car, side);
+          this.particles.emitSparks(wheel.x, wheel.y + 0.3, wheel.z, 5 + tier * 3, DRIFT_COLORS[tier], car.vx * 0.6, car.vz * 0.6);
+        }
         if (car.isPlayer) {
           this.audio.playBoost();
           this.screenShake = Math.max(this.screenShake, 0.25 + tier * 0.12);
         }
       },
       onBoostPad: (car) => {
-        this.particles.emitShockwaveRing(car.x, car.y + 0.35, car.z, '#00f5d4', 9);
-        this.particles.emitSparks(car.x, car.y + 0.4, car.z, 10, '#00f5d4');
+        this.particles.emitSparks(car.x, car.y + 0.4, car.z, 14, '#ffb84d', car.vx * 0.6, car.vz * 0.6);
         if (car.isPlayer) {
           this.audio.playBoost();
           this.screenShake = Math.max(this.screenShake, 0.38);
         }
       },
       onJumpRamp: (car) => {
-        this.particles.emitShockwaveRing(car.x, car.y + 0.35, car.z, '#ffbe0b', 10);
+        this.particles.emitDust(car.x, car.y, car.z, 8, car.vx, car.vz);
         if (car.isPlayer) {
           this.audio.playBoing();
           this.screenShake = Math.max(this.screenShake, 0.32);
@@ -348,7 +350,7 @@ export class RaceManager {
       },
       onWallScrape: (car, x, y, z, impact) => {
         if (Math.random() < 0.45) {
-          this.particles.emitSparks(x, y, z, impact > 14 ? 5 : 2, '#ffbe0b');
+          this.particles.emitSparks(x, y, z, impact > 14 ? 9 : 4, '#ffa040', car.vx * 0.6, car.vz * 0.6);
         }
         if (car.isPlayer && impact > 11 && this.wallScrapeFxCooldown <= 0) {
           this.wallScrapeFxCooldown = 0.45;
@@ -357,7 +359,7 @@ export class RaceManager {
         }
       },
       onCarBump: (a, b, x, y, z) => {
-        this.particles.emitSparks(x, y, z, 6, '#ffe066');
+        this.particles.emitSparks(x, y, z, 9, '#ffb84d', a.vx * 0.65, a.vz * 0.65);
         if (a.isPlayer || b.isPlayer) {
           this.audio.playCrash();
           this.screenShake = Math.max(this.screenShake, 0.24);
@@ -369,7 +371,7 @@ export class RaceManager {
           this.audio.playLapFanfare(isFinal);
           hud.showBanner(
             isFinal ? 'Vòng cuối cùng!' : `Vòng ${newLap} / ${RACE_CONFIG.TOTAL_LAPS}`,
-            isFinal ? '#ff3b5c' : '#ffe066',
+            isFinal ? '#ff8a78' : '#ffd489',
             2.4
           );
         }
@@ -381,12 +383,14 @@ export class RaceManager {
           this.audio.playVictoryFanfare();
           hud.showBanner(
             car.rank === 1 ? 'Về nhất!' : `Về đích, hạng ${car.rank}`,
-            '#fde047',
+            '#ffd489',
             2.8
           );
         }
       },
     });
+
+    if (this.raceStarted) this.updateTyreFx(dt);
 
     // 4. Items & Powerups System
     this.itemSystem.update(this.cars, dt, this.raceElapsed, this.raceStarted, {
@@ -430,8 +434,16 @@ export class RaceManager {
         }
       },
       onExplosionFx: (x, y, z, color, scale) => {
-        this.particles.emitShockwaveRing(x, y, z, color, Math.max(6, scale * 8));
-        this.particles.emitSparks(x, y, z, Math.round(8 * scale), color);
+        // The blast travels with the car it hit, so the player sees it instead of driving out of it.
+        const hit = this.cars.find((c) => Math.hypot(c.x - x, c.z - z) < 6);
+        this.particles.emitBlast(x, y, z, color, 2.6 + scale * 1.5, hit ? hit.vx * 0.6 : 0, hit ? hit.vz * 0.6 : 0);
+      },
+      onLightningFx: (victim) => {
+        this.particles.emitLightning(victim.x + victim.vx * 0.12, victim.y, victim.z + victim.vz * 0.12, '#8cc4ff');
+      },
+      onProjectileTrail: (x, y, z, cold) => {
+        this.particles.emitTrailPuff(x, y, z, cold ? '#8cc4ff' : '#ff9a3c', 0.6, 0.16, true);
+        this.particles.emitTrailPuff(x, y, z, '#cfcac6', 0.5, 0.4, false);
       },
       onBanner: (text, color) => {
         hud.showBanner(text, color, 2.0);
@@ -444,13 +456,12 @@ export class RaceManager {
       if (this.fireworkTimer <= 0) {
         this.fireworkTimer = 0.35;
         const s0 = this.track.getSampleAtT(0);
-        const fxCols = ['#fde047', '#00f5d4', '#ff3b5c', '#a855f7', '#ff9f1c'];
+        const fxCols = ['#ffd489', '#8fe0ea', '#ff8a78', '#cda6ff', '#ffb238'];
         const col = fxCols[Math.floor(Math.random() * fxCols.length)];
-        this.particles.emitSparks(
+        this.particles.emitFirework(
           s0.pos.x + (Math.random() - 0.5) * 32,
           s0.pos.y + 14 + Math.random() * 14,
           s0.pos.z + (Math.random() - 0.5) * 18,
-          14,
           col
         );
       }
@@ -476,6 +487,45 @@ export class RaceManager {
 
     // 7. Update HUD
     hud.update(this.player, this.cars, this.raceElapsed, countdownText);
+  }
+
+  /** Contact point of a rear tyre, following the slope and banking of the road. */
+  private rearWheel(car: RaceCarEntity, side: number) {
+    const s = this.track.samples[car.splineIdx];
+    const yaw = car.yaw + car.spinAngle;
+    const [fx, fz] = [Math.sin(yaw), Math.cos(yaw)];
+    const dx = -fx * 1.6 + fz * side * 1.05;
+    const dz = -fz * 1.6 - fx * side * 1.05;
+    const along = dx * s.tangent.x + dz * s.tangent.z;
+    const across = dx * s.right.x + dz * s.right.z;
+    return { x: car.x + dx, y: car.y + along * s.tangent.y + across * s.right.y, z: car.z + dz };
+  }
+
+  private updateTyreFx(dt: number) {
+    for (const car of this.cars) {
+      const wasAirborne = this.airborneCars.has(car.id);
+      if (car.airborne) {
+        this.airborneCars.add(car.id);
+        continue;
+      }
+      this.airborneCars.delete(car.id);
+      if (Math.hypot(car.x - this.player.x, car.z - this.player.z) > 110) continue;
+      if (wasAirborne) this.particles.emitDust(car.x, car.y, car.z, 10, car.vx, car.vz);
+
+      const speed = Math.abs(car.speed);
+      const spinning = car.spinTimer > 0 && speed > 8;
+      const drifting = car.driftDir !== 0 && speed > 15;
+      const braking = car.input.brake > 0.5 && car.speed > 22;
+      const launching = this.raceElapsed < 1.1 && car.input.throttle > 0.5;
+      const amount = spinning ? 1 : drifting ? 0.7 + Math.min(0.3, Math.abs(car.lateralVel) * 0.03) : launching ? 0.8 : braking ? 0.4 : 0;
+      if (amount === 0) continue;
+      const puffChance = dt * (car.isPlayer ? 42 : 22);
+      for (const side of [-1, 1]) {
+        const w = this.rearWheel(car, side);
+        if (Math.random() < puffChance) this.particles.emitTyreSmoke(w.x, w.y, w.z, car.vx, car.vz, amount);
+        this.particles.emitSkid(car.id + side, w.x, w.y, w.z, 0.46, 0.35 + amount * 0.25);
+      }
+    }
   }
 
   resetPlayerToTrack() {

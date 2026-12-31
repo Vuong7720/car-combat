@@ -295,6 +295,40 @@ function createFenderArch(
   return g;
 }
 
+/** Exhaust flame, shared by every car: blue-white at the pipe, orange along the tail. */
+const flameGeo = new THREE.CylinderGeometry(0.03, 0.17, 2.3, 14, 8, true).translate(0, 1.15, 0).rotateX(-Math.PI / 2);
+const flameMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 } },
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  vertexShader: /* glsl */ `
+    uniform float uTime;
+    varying float vT;
+    varying float vFace;
+    void main() {
+      vT = clamp(-position.z / 2.3, 0.0, 1.0);
+      vec3 p = position;
+      p.xy *= 1.0 + 0.9 * sin(vT * 3.14) * (0.8 + 0.2 * sin(uTime * 70.0 + vT * 16.0));
+      p.x += sin(uTime * 46.0 + vT * 9.0) * 0.05 * vT;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      vFace = abs(dot(normalize(normalMatrix * vec3(normal.xy, 0.0)), normalize(mv.xyz)));
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    varying float vT;
+    varying float vFace;
+    void main() {
+      vec3 c = mix(vec3(0.62, 0.8, 1.0), vec3(1.0, 0.55, 0.16), smoothstep(0.05, 0.4, vT));
+      c = mix(c, vec3(0.8, 0.16, 0.03), smoothstep(0.45, 1.0, vT));
+      float a = (0.25 + 0.75 * vFace) * pow(1.0 - vT, 1.2);
+      gl_FragColor = vec4(c * a, a);
+    }
+  `,
+});
+
 export function buildChibiCar(
   type: CarTypeId,
   color: string,
@@ -1345,29 +1379,7 @@ export function buildChibiCar(
     flameGroup.position.set(x, y, z);
     flameGroup.visible = false;
 
-    const outerMat = new THREE.MeshBasicMaterial({
-      color: '#00f5d4',
-      transparent: true,
-      opacity: 0.78,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const outerCone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 2.1, 12), outerMat);
-    outerCone.rotation.x = -Math.PI / 2;
-    outerCone.position.z = -1.05;
-    flameGroup.add(outerCone);
-
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: '#ffffff',
-      transparent: true,
-      opacity: 0.94,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const innerCone = new THREE.Mesh(new THREE.ConeGeometry(0.13, 1.3, 10), coreMat);
-    innerCone.rotation.x = -Math.PI / 2;
-    innerCone.position.z = -0.65;
-    flameGroup.add(innerCone);
+    flameGroup.add(new THREE.Mesh(flameGeo, flameMat));
 
     bodyGroup.add(flameGroup);
     flames.push(flameGroup as unknown as THREE.Mesh);
@@ -1556,8 +1568,8 @@ export function buildChibiCar(
     for (const f of flames) {
       f.visible = nitroActive;
       if (nitroActive) {
-        const flicker = 0.85 + Math.random() * 0.55;
-        f.scale.set(1.05, 1.05, flicker);
+        flameMat.uniforms.uTime.value = elapsed;
+        f.scale.set(1, 1, 0.85 + Math.random() * 0.35);
       }
     }
 

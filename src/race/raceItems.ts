@@ -14,6 +14,8 @@ export interface RaceItemCallbacks {
   onItemUsed: (car: RaceCarEntity, item: RaceItemId) => void;
   onCarHitByItem: (victim: RaceCarEntity, attacker: RaceCarEntity | null, item: RaceItemId, blocked: boolean) => void;
   onExplosionFx: (x: number, y: number, z: number, color: string, scale: number) => void;
+  onLightningFx: (victim: RaceCarEntity) => void;
+  onProjectileTrail: (x: number, y: number, z: number, cold: boolean) => void;
   onBanner: (text: string, color: string) => void;
 }
 
@@ -50,18 +52,19 @@ interface HomingProjectile {
   life: number;
 }
 
-interface LightningBoltFx {
-  mesh: THREE.Mesh;
-  life: number;
-  maxLife: number;
-}
-
 export class RaceItemSystem {
   readonly group = new THREE.Group();
   private boxes: ItemBoxInstance[] = [];
   private mines: OilMineInstance[] = [];
   private projectiles: HomingProjectile[] = [];
-  private bolts: LightningBoltFx[] = [];
+  private parts: {
+    hull: THREE.BufferGeometry;
+    nose: THREE.BufferGeometry;
+    fins: THREE.BufferGeometry[];
+    hullMat: THREE.Material;
+    rocketMat: THREE.Material;
+    apexMat: THREE.Material;
+  } | null = null;
 
   private boxMat: THREE.ShaderMaterial;
   private shieldMat: THREE.ShaderMaterial;
@@ -127,7 +130,7 @@ export class RaceItemSystem {
     starHalo.add(ring);
 
     const orbGeo = new THREE.OctahedronGeometry(0.45, 0);
-    const orbCols = ['#ff3b5c', '#ffbe0b', '#00f5d4', '#38bdf8', '#c084fc'];
+    const orbCols = ['#ff6250', '#ffbe0b', '#8fe0ea', '#8cc4ff', '#c084fc'];
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       const orb = new THREE.Mesh(orbGeo, new THREE.MeshBasicMaterial({ color: orbCols[i] }));
@@ -284,6 +287,8 @@ export class RaceItemSystem {
       p.mesh.position.set(p.x, p.y, p.z);
       p.mesh.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
       p.mesh.rotation.z += dt * 7;
+      const tail = p.kind === 'apex_strike' ? 2 : 1.3;
+      cb.onProjectileTrail(p.x - s.tangent.x * tail, p.y, p.z - s.tangent.z * tail, p.kind === 'apex_strike');
 
       // Check collision with mines (oil mine intercepts incoming rocket!)
       let exploded = false;
@@ -291,7 +296,7 @@ export class RaceItemSystem {
         for (let mIdx = this.mines.length - 1; mIdx >= 0; mIdx--) {
           const m = this.mines[mIdx];
           if (Math.hypot(p.x - m.x, p.z - m.z) < 3.6) {
-            cb.onExplosionFx(p.x, p.y, p.z, '#a855f7', 1.1);
+            cb.onExplosionFx(p.x, p.y, p.z, '#ff9a3c', 1.1);
             this.group.remove(m.mesh);
             this.mines.splice(mIdx, 1);
             exploded = true;
@@ -309,14 +314,14 @@ export class RaceItemSystem {
           if (dist < (p.kind === 'apex_strike' ? 5.2 : 3.8)) {
             if (p.kind === 'apex_strike') {
               // Area blast around Top 1!
-              cb.onExplosionFx(p.x, p.y, p.z, '#38bdf8', 2.4);
+              cb.onExplosionFx(p.x, p.y, p.z, '#8cc4ff', 2.4);
               for (const near of cars) {
                 if (Math.hypot(near.x - p.x, near.z - p.z) < 12.5) {
                   this.applyHit(near, p.owner, 'apex_strike', cb);
                 }
               }
             } else {
-              cb.onExplosionFx(p.x, p.y, p.z, '#ff3b5c', 1.45);
+              cb.onExplosionFx(p.x, p.y, p.z, '#ff6250', 1.45);
               this.applyHit(car, p.owner, 'rocket', cb);
             }
             exploded = true;
@@ -331,19 +336,6 @@ export class RaceItemSystem {
       }
     }
 
-    // 5. Update EMP Lightning Bolts
-    for (let i = this.bolts.length - 1; i >= 0; i--) {
-      const b = this.bolts[i];
-      b.life -= dt;
-      const mat = b.mesh.material as THREE.MeshBasicMaterial;
-      mat.opacity = Math.max(0, b.life / b.maxLife);
-      if (b.life <= 0) {
-        this.group.remove(b.mesh);
-        b.mesh.geometry.dispose();
-        mat.dispose();
-        this.bolts.splice(i, 1);
-      }
-    }
   }
 
   private activateItem(car: RaceCarEntity, allCars: RaceCarEntity[], cb: RaceItemCallbacks) {
@@ -363,7 +355,6 @@ export class RaceItemSystem {
       case 'triple_turbo': {
         car.boostTimer = Math.max(car.boostTimer, 1.85);
         car.boostPower = Math.max(car.boostPower, 0.56);
-        cb.onExplosionFx(car.x, car.y + 0.8, car.z, '#ff9f1c', 0.9);
         break;
       }
       case 'shield': {
@@ -407,28 +398,15 @@ export class RaceItemSystem {
       case 'apex_strike': {
         const leader = allCars.find((c) => c.rank === 1 && c.id !== car.id) ?? null;
         this.spawnProjectile('apex_strike', car, leader);
-        cb.onBanner(`${car.name} phóng Apex Strike vào xe dẫn đầu!`, '#38bdf8');
+        cb.onBanner(`${car.name} phóng Apex Strike vào xe dẫn đầu!`, '#8cc4ff');
         break;
       }
       case 'emp': {
-        cb.onBanner(`${car.name} gọi bão sét EMP!`, '#38bdf8');
+        cb.onBanner(`${car.name} gọi bão sét EMP!`, '#8cc4ff');
         for (const victim of allCars) {
           if (victim.id === car.id) continue;
           if (victim.rank < car.rank) {
-            // Spawn dramatic sky-to-car lightning beam
-            const boltMesh = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.45, 1.4, 55, 8),
-              new THREE.MeshBasicMaterial({
-                color: '#7dd3fc',
-                transparent: true,
-                opacity: 0.95,
-                blending: THREE.AdditiveBlending,
-              })
-            );
-            boltMesh.position.set(victim.x, victim.y + 27.5, victim.z);
-            this.group.add(boltMesh);
-            this.bolts.push({ mesh: boltMesh, life: 0.55, maxLife: 0.55 });
-            cb.onExplosionFx(victim.x, victim.y + 1.2, victim.z, '#38bdf8', 1.5);
+            cb.onLightningFx(victim);
             this.applyHit(victim, car, 'emp', cb);
           }
         }
@@ -437,29 +415,31 @@ export class RaceItemSystem {
     }
   }
 
+  private projectileParts() {
+    if (this.parts) return this.parts;
+    const hull = new THREE.CylinderGeometry(0.34, 0.34, 2.1, 12).rotateX(Math.PI / 2);
+    const nose = new THREE.SphereGeometry(0.34, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2.2, 1).rotateX(Math.PI / 2).translate(0, 0, 1.05);
+    const fins = [0, Math.PI / 2].map((a) => new THREE.BoxGeometry(1.5, 0.06, 0.6).translate(0, 0, -0.75).rotateZ(a));
+    this.parts = {
+      hull,
+      nose,
+      fins,
+      hullMat: new THREE.MeshStandardMaterial({ color: '#d9dcdf', roughness: 0.35, metalness: 0.6 }),
+      rocketMat: new THREE.MeshStandardMaterial({ color: '#d2451e', roughness: 0.4, metalness: 0.3 }),
+      apexMat: new THREE.MeshStandardMaterial({ color: '#2d6fae', emissive: '#3f8fd8', emissiveIntensity: 0.8, roughness: 0.3, metalness: 0.4 }),
+    };
+    return this.parts;
+  }
+
   private spawnProjectile(kind: 'rocket' | 'apex_strike', owner: RaceCarEntity, target: RaceCarEntity | null) {
     const g = new THREE.Group();
     const isApex = kind === 'apex_strike';
 
-    const body = new THREE.Mesh(
-      isApex ? new THREE.SphereGeometry(1.15, 12, 12) : new THREE.ConeGeometry(0.65, 2.8, 8),
-      new THREE.MeshStandardMaterial({
-        color: isApex ? '#0ea5e9' : '#ff3b5c',
-        emissive: isApex ? '#38bdf8' : '#ff3b5c',
-        emissiveIntensity: 1.25,
-        roughness: 0.25,
-      })
-    );
-    if (!isApex) body.rotation.x = Math.PI / 2;
-    g.add(body);
-
-    if (isApex) {
-      const wing = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 0.22, 1.1),
-        new THREE.MeshBasicMaterial({ color: '#ffffff' })
-      );
-      g.add(wing);
-    }
+    const parts = this.projectileParts();
+    const accent = isApex ? parts.apexMat : parts.rocketMat;
+    g.add(new THREE.Mesh(parts.hull, parts.hullMat), new THREE.Mesh(parts.nose, accent));
+    for (const fin of parts.fins) g.add(new THREE.Mesh(fin, accent));
+    if (isApex) g.scale.setScalar(1.6);
 
     g.position.set(owner.x, owner.y + 1.4, owner.z);
     this.group.add(g);
@@ -492,7 +472,7 @@ export class RaceItemSystem {
     if (victim.shieldTimer > 0) {
       victim.shieldTimer = 0;
       victim.invulnTimer = 1.0;
-      cb.onExplosionFx(victim.x, victim.y + 1.2, victim.z, '#00f5d4', 1.3);
+      cb.onExplosionFx(victim.x, victim.y + 1.2, victim.z, '#8fe0ea', 1.3);
       cb.onCarHitByItem(victim, attacker, item, true);
       return;
     }
@@ -524,8 +504,6 @@ export class RaceItemSystem {
     this.mines = [];
     for (const p of this.projectiles) this.group.remove(p.mesh);
     this.projectiles = [];
-    for (const b of this.bolts) this.group.remove(b.mesh);
-    this.bolts = [];
   }
 
   dispose() {
@@ -534,5 +512,10 @@ export class RaceItemSystem {
     this.shieldMat.dispose();
     this.oilMat.dispose();
     this.coreMat.dispose();
+    if (this.parts) {
+      const { hull, nose, fins, hullMat, rocketMat, apexMat } = this.parts;
+      for (const r of [hull, nose, ...fins, hullMat, rocketMat, apexMat]) r.dispose();
+      this.parts = null;
+    }
   }
 }

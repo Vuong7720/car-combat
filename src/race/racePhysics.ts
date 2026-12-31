@@ -94,7 +94,9 @@ export function stepRacePhysics(
 
     if (canDrift) {
       if (car.driftDir === 0) {
-        car.driftDir = car.steerAngle >= 0 ? 1 : -1;
+        // The wheel lags behind the thumb, so read the direction being asked for, not the old one.
+        const wanted = Math.abs(car.input.steer) > 0.2 ? car.input.steer : car.steerAngle;
+        car.driftDir = wanted >= 0 ? 1 : -1;
         car.driftCharge = 0;
         car.driftTier = 0;
       }

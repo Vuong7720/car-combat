@@ -297,7 +297,7 @@ export class MatchManager {
     if (opt.id === 'weapon_up') {
       car.weaponLevel = Math.min(3, car.weaponLevel + 1);
       car.rig.setWeaponLevel(car.weaponLevel);
-      this.particles.emitShockwaveRing(car.x, car.y + 0.5, car.z, '#ffe066', 9.0);
+      this.particles.emitShockwaveRing(car.x, car.y + 0.5, car.z, '#ffd489', 9.0);
       this.particles.emitConfetti(car.x, car.y + 0.8, car.z, 18);
       if (car.isPlayer) {
         vibrate([25, 30, 40]);
@@ -307,7 +307,7 @@ export class MatchManager {
           car.x,
           car.y + 1.4,
           car.z,
-          '#ffe066',
+          '#ffd489',
           1.35
         );
       }
@@ -350,7 +350,7 @@ export class MatchManager {
 
   receiveClientUpgradeOffer(options: UpgradeOption[], hud: HUDController) {
     this.audio.playLevelUp();
-    this.floatingUI.spawnPopup('LEVEL UP!', this.player.x, this.player.y + 1.0, this.player.z, '#ffe066', 1.25);
+    this.floatingUI.spawnPopup('LEVEL UP!', this.player.x, this.player.y + 1.0, this.player.z, '#ffd489', 1.25);
     this.particles.emitConfetti(this.player.x, this.player.y, this.player.z, 14);
     this.pendingUpgradeChoices = options;
     hud.showUpgradeChoices(options, (opt) => {
@@ -366,14 +366,12 @@ export class MatchManager {
 
   receiveFx(ev: NetFxEvent, hud: HUDController) {
     if (ev.fx === 'explosion') {
-      this.particles.emitShockwaveRing(ev.x, ev.y, ev.z, ev.color, ev.scale);
-      this.particles.emitSparks(ev.x, ev.y, ev.z, 10, ev.color);
+      this.particles.emitBlast(ev.x, ev.y, ev.z, ev.color, ev.scale * 0.55);
       if (this.player && Math.hypot(ev.x - this.player.x, ev.z - this.player.z) < 25) {
         this.addShake(0.42);
       }
     } else if (ev.fx === 'toy_ko') {
       this.particles.emitToyExplosion(ev.x, ev.y, ev.z, ev.color);
-      this.particles.emitConfetti(ev.x, ev.y, ev.z, 18);
       this.audio.playExplosion();
       this.audio.playCrowdCheer();
       this.arena.triggerCheer(2.2);
@@ -416,7 +414,7 @@ export class MatchManager {
           badge: `Tiến hóa vũ khí cấp ${nextLv}`,
           title: car.spec.tierNames[nextLv - 1],
           desc: car.spec.tierDescs[nextLv - 1],
-          color: '#ffe066',
+          color: '#ffd489',
         };
         const others = UPGRADE_OPTIONS.filter((u) => u.id !== 'weapon_up')
           .sort(() => Math.random() - 0.5)
@@ -430,7 +428,7 @@ export class MatchManager {
 
       if (car.isPlayer) {
         this.audio.playLevelUp();
-        this.floatingUI.spawnPopup('LEVEL UP!', car.x, car.y + 1.0, car.z, '#ffe066', 1.25);
+        this.floatingUI.spawnPopup('LEVEL UP!', car.x, car.y + 1.0, car.z, '#ffd489', 1.25);
         this.particles.emitConfetti(car.x, car.y, car.z, 14);
         this.pendingUpgradeChoices = choices;
         hud.showUpgradeChoices(choices, (opt) => {
@@ -466,7 +464,7 @@ export class MatchManager {
         victim.x,
         victim.y,
         victim.z,
-        victim.isPlayer ? '#ff3b5c' : '#ffe066',
+        victim.isPlayer ? '#ff6250' : '#ffd489',
         dmg >= 25 ? 1.15 : 0.85
       );
     }
@@ -493,8 +491,7 @@ export class MatchManager {
     victim.rig.root.visible = false;
 
     this.particles.emitToyExplosion(victim.x, victim.y, victim.z, victim.color);
-    this.particles.emitConfetti(victim.x, victim.y, victim.z, 20);
-    this.floatingUI.spawnPopup('BOOM! KO', victim.x, victim.y + 1.0, victim.z, '#ff3b5c', 1.35);
+    this.floatingUI.spawnPopup('BOOM! KO', victim.x, victim.y + 1.0, victim.z, '#ff6250', 1.35);
     this.net?.hostBroadcastFx({ fx: 'toy_ko', x: victim.x, y: victim.y, z: victim.z, color: victim.color });
     this.net?.hostBroadcastFx({
       fx: 'popup',
@@ -502,7 +499,7 @@ export class MatchManager {
       x: victim.x,
       y: victim.y + 1.0,
       z: victim.z,
-      color: '#ff3b5c',
+      color: '#ff6250',
       scale: 1.35,
     });
     this.powerups.spawnXP(victim.x, victim.z, 4, 22);
@@ -554,7 +551,7 @@ export class MatchManager {
         );
         this.killFeed.unshift({
           text: `${killer.name} chặn đầu ${victim.name} (rơi ${droppedCores} Lõi!)`,
-          color: '#ffe066',
+          color: '#ffd489',
           timeLeft: 5.0,
         });
       } else {
@@ -567,7 +564,7 @@ export class MatchManager {
     } else {
       this.killFeed.unshift({
         text: `${victim.name} nổ tung bởi Đấu Trường!`,
-        color: '#ff3b5c',
+        color: '#ff6250',
         timeLeft: 4.5,
       });
     }
@@ -729,25 +726,28 @@ export class MatchManager {
     // Physics
     stepPhysics(this.cars, this.props.bumpers, this.props.sweepers, dt, this.elapsed, {
       onBumperHit: (car, x, z) => {
-        this.particles.emitSparks(x, 1.0, z, 10, '#00f5d4');
+        this.particles.emitSparks(x, 1.0, z, 10, '#8fe0ea');
         this.audio.playBoing();
         if (car.isPlayer) this.addShake(0.32);
       },
       onWallBounce: (car, impactSpeed) => {
-        this.particles.emitSparks(car.x, 0.8, car.z, 5, '#ffe066');
+        this.particles.emitSparks(car.x, 0.8, car.z, 5, '#ffd489');
         if (car.isPlayer && impactSpeed > 12) this.audio.playCrash();
       },
       onDriftSmoke: (car) => {
-        this.particles.emitDriftSmoke(car.x, car.y, car.z, car.input.nitro);
-        if (Math.random() < 0.45) {
-          this.particles.emitSkidMark(car.x, car.z, car.yaw);
+        const [fx, fz] = [Math.sin(car.yaw), Math.cos(car.yaw)];
+        for (const side of [-1, 1]) {
+          const x = car.x - fx * 1.5 + fz * side * 1.05;
+          const z = car.z - fz * 1.5 - fx * side * 1.05;
+          this.particles.emitTyreSmoke(x, car.y, z, car.vx, car.vz, car.input.nitro ? 0.4 : 0.75);
+          if (!car.input.nitro) this.particles.emitSkid(car.id + side, x, car.y, z);
         }
       },
       onNitroAbility: (car) => {
         if (car.spec.id === 'tank') {
           // Tank Lv3: Nitro Shockwave blast
           car.dashCooldown = 2.6;
-          this.particles.emitShockwaveRing(car.x, 0.3, car.z, '#ff9f1c', 13);
+          this.particles.emitShockwaveRing(car.x, 0.3, car.z, '#ffb238', 13);
           this.audio.playExplosion();
           if (car.isPlayer) this.addShake(0.45);
           for (const other of this.cars) {
@@ -766,7 +766,7 @@ export class MatchManager {
           const fz = Math.cos(car.yaw);
           car.vx += fx * 26;
           car.vz += fz * 26;
-          this.particles.emitShockwaveRing(car.x, 0.4, car.z, '#00f5d4', 7.5);
+          this.particles.emitShockwaveRing(car.x, 0.4, car.z, '#8fe0ea', 7.5);
           this.audio.playLaser();
           for (const other of this.cars) {
             if (other.id === car.id || !other.alive) continue;
@@ -779,7 +779,7 @@ export class MatchManager {
         }
       },
       onCarCollide: (a, b, impactSpeed, x, z) => {
-        this.particles.emitSparks(x, 0.9, z, 8, '#ffe066');
+        this.particles.emitSparks(x, 0.9, z, 8, '#ffd489');
         if (a.isPlayer || b.isPlayer) {
           this.audio.playCrash();
           this.addShake(Math.min(0.45, impactSpeed * 0.015));
@@ -813,12 +813,11 @@ export class MatchManager {
     // Weapons
     this.weapons.update(dt, this.cars, {
       onDamage: (victim, attackerId, dmg, kx, kz) => {
-        this.particles.emitSparks(victim.x, victim.y + 0.8, victim.z, 5, '#ff4d6d');
+        this.particles.emitSparks(victim.x, victim.y + 0.8, victim.z, 5, '#ff9a5c');
         this.damageCar(victim, attackerId, dmg, kx, kz, hud);
       },
       onExplosion: (x, y, z, color, scale) => {
-        this.particles.emitShockwaveRing(x, y, z, color, scale);
-        this.particles.emitSparks(x, y, z, 10, color);
+        this.particles.emitBlast(x, y, z, color, scale * 0.55);
         this.net?.hostBroadcastFx({ fx: 'explosion', x, y, z, color, scale });
         if (Math.hypot(x - this.player.x, z - this.player.z) < 22) {
           this.addShake(0.45);
@@ -848,11 +847,11 @@ export class MatchManager {
       this.props.electricTraps,
       {
         onSpringLaunch: (car) => {
-          this.particles.emitShockwaveRing(car.x, 0.1, car.z, '#ff9f1c', 5.5);
+          this.particles.emitShockwaveRing(car.x, 0.1, car.z, '#ffb238', 5.5);
           this.audio.playBoing();
         },
         onTrapHit: (car) => {
-          this.particles.emitSparks(car.x, 0.8, car.z, 12, '#00f5d4');
+          this.particles.emitSparks(car.x, 0.8, car.z, 12, '#8fe0ea');
           this.damageCar(car, null, 22, 0, 0, hud);
         },
       }
@@ -867,7 +866,7 @@ export class MatchManager {
           car.cores++;
           if (car.isPlayer) {
             this.audio.playLevelUp();
-            this.floatingUI.spawnPopup('+1 LÕI!', car.x, car.y + 1.0, car.z, '#00f5d4', 1.15);
+            this.floatingUI.spawnPopup('+1 LÕI!', car.x, car.y + 1.0, car.z, '#8fe0ea', 1.15);
           }
         }
       },
@@ -897,7 +896,7 @@ export class MatchManager {
           car.x,
           car.y + 1.2,
           car.z,
-          '#00f5d4',
+          '#8fe0ea',
           1.45
         );
         if (car.isPlayer) {
@@ -910,7 +909,7 @@ export class MatchManager {
         }
         this.killFeed.unshift({
           text: `${car.name} nộp ${count} Lõi (+${bankedScore} điểm)`,
-          color: '#00f5d4',
+          color: '#8fe0ea',
           timeLeft: 4.5,
         });
       },
@@ -1121,7 +1120,7 @@ export class MatchManager {
           car.weaponLevel = wLvl;
           car.rig.setWeaponLevel(wLvl);
           if (evolved) {
-            this.particles.emitShockwaveRing(car.x, car.y + 0.5, car.z, '#ffe066', 9.0);
+            this.particles.emitShockwaveRing(car.x, car.y + 0.5, car.z, '#ffd489', 9.0);
             this.particles.emitConfetti(car.x, car.y + 0.8, car.z, 18);
             if (car.isPlayer) {
               vibrate([25, 30, 40]);
@@ -1131,7 +1130,7 @@ export class MatchManager {
                 car.x,
                 car.y + 1.4,
                 car.z,
-                '#ffe066',
+                '#ffd489',
                 1.35
               );
             }

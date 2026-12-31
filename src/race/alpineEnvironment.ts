@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addAlpineWonders, dragonSpan } from './wonders';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildPineGeometry } from './cyberEnvironment';
 import { addGrandstands, RaceEnvironmentVisuals } from './environment';
@@ -180,8 +181,13 @@ export function createAlpineEnvironment(track: RaceTrackSpline): RaceEnvironment
     inst.computeBoundingSphere();
     group.add(inst);
   });
+  const dragon = dragonSpan(track);
+  const byDragon = (x: number, z: number) => {
+    const { dist, sample } = track.distanceToTrack(x, z);
+    return sample.distance > dragon.from - 10 && sample.distance < dragon.to + 25 && dist < sample.halfWidth + 22;
+  };
   const clear = (x: number, z: number, r: number) =>
-    standGap(x, z) > 2 && !taken.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < r * r);
+    standGap(x, z) > 2 && !byDragon(x, z) && !taken.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < r * r);
 
   // 5. Forest and boulders
   const treeMat = createDuskPropMaterial(0.003, 0.05, ALPINE_COMMON);
@@ -189,11 +195,10 @@ export function createAlpineEnvironment(track: RaceTrackSpline): RaceEnvironment
   const on = { track, rand, heightAt };
   const snowy = (tint: number) => buildPineGeometry(rand, rgb(0.74, 0.82, 0.92), rgb(0.06 * tint, 0.13 * tint, 0.1 * tint));
   const near = scatterAlongTrack({
-    ...on, geo: snowy(1), mat: treeMat, count: 330, reach: 34, sink: 0.25, tilt: 0.07,
+    ...on, castShadow: true, geo: snowy(1), mat: treeMat, count: 330, reach: 34, sink: 0.25, tilt: 0.07,
     accept: (p) => p.dist > p.hw + 9 && p.y > 1 && p.slope < 1.0 && clear(p.x, p.z, 9) && valueNoise(p.x * 0.03, p.z * 0.03) > 0.36,
     scale: () => 0.8 + rand() * 0.95,
   });
-  near.castShadow = true;
   group.add(
     near,
     scatterAlongTrack({
@@ -208,6 +213,7 @@ export function createAlpineEnvironment(track: RaceTrackSpline): RaceEnvironment
     })
   );
 
+  const wonder = addAlpineWonders({ group, track, rand, heightAt });
   addGrandstands(group, s0, rand, '#d8dee6');
 
   // 6. Gondolas crossing above the lap
@@ -281,6 +287,7 @@ export function createAlpineEnvironment(track: RaceTrackSpline): RaceEnvironment
   const update = (_dt: number, elapsed: number, cameraPos: THREE.Vector3) => {
     for (const m of timed) m.uniforms.uTime.value = elapsed;
     flakeMat.uniforms.uViewH.value = window.innerHeight * Math.min(window.devicePixelRatio, 1.5);
+    wonder.update(elapsed);
     sky.position.copy(cameraPos);
     for (const c of cabins) {
       // There and back again along the line
@@ -294,7 +301,7 @@ export function createAlpineEnvironment(track: RaceTrackSpline): RaceEnvironment
   };
   const dispose = () => {
     // Geometries are released by disposeGroupResources() in RaceManager
-    for (const m of [...timed, iceMat, chaletMat, stoneMat]) m.dispose();
+    for (const m of [...timed, ...wonder.materials, iceMat, chaletMat, stoneMat]) m.dispose();
   };
   return { group, sunDirection: ALPINE_SUN_DIR.clone(), update, dispose };
 }

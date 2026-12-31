@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { NOISE_GLSL } from './noise';
+import { NOISE_GLSL, NOISE_UNIFORMS } from './noise';
 
 /** Direction towards the moon; sky, terrain, water and props all light from this. */
 export const NIGHT_MOON_DIR = new THREE.Vector3(0.42, 0.24, -0.88).normalize();
 
 /** Noise + a single haze model, so every surface dissolves into the same sky colour. */
-const NIGHT_COMMON = /* glsl */ `
+export const NIGHT_COMMON = /* glsl */ `
   const vec3 MOON_DIR = vec3(${NIGHT_MOON_DIR.x.toFixed(4)}, ${NIGHT_MOON_DIR.y.toFixed(4)}, ${NIGHT_MOON_DIR.z.toFixed(4)});
 
   ${NOISE_GLSL}
@@ -26,7 +26,7 @@ const NIGHT_COMMON = /* glsl */ `
 
 export function createNightSkyMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -78,10 +78,31 @@ export function createNightSkyMaterial(): THREE.ShaderMaterial {
           col = mix(col, moon, smoothstep(1.02, 0.985, mr));
         }
 
+        // Ringed planet, low on the side of the sky away from the moon
+        const vec3 P = vec3(-0.2540, 0.3048, 0.9179);
+        if (dot(dir, P) > 0.92) {
+          vec3 px = normalize(cross(P, vec3(0, 1, 0)));
+          vec2 q = vec2(dot(dir, px), dot(dir, cross(px, P))) / 0.125;
+          float r = length(q);
+          vec2 e = vec2(0.92 * q.x + 0.39 * q.y, (0.92 * q.y - 0.39 * q.x) * 3.9);
+          float rr = length(e);
+          float ring = smoothstep(1.34, 1.40, rr) * smoothstep(2.30, 2.18, rr) * (0.35 + 0.65 * noise2(vec2(rr * 17.0, 2.0))) * (1.0 - 0.85 * smoothstep(0.05, 0.0, abs(rr - 1.86)));
+          if (r < 1.02) {
+            vec3 n = vec3(q, sqrt(max(1.0 - r * r, 0.0)));
+            float day = smoothstep(-0.15, 0.9, dot(n, normalize(vec3(-0.62, 0.42, 0.55))));
+            float lat = 0.92 * q.y - 0.39 * q.x;
+            float bands = fbmFast(vec2(lat * 3.4 + 5.0, q.x * 0.5 + uTime * 0.004));
+            vec3 surf = mix(vec3(0.30, 0.42, 0.72), vec3(0.94, 0.70, 0.74), smoothstep(0.30, 0.62, bands));
+            col = mix(col, surf * day * 0.92 + horizonColor(dir) * 0.25, smoothstep(1.02, 0.985, r));
+          }
+          float front = r < 1.0 ? step(e.y, 0.0) : 1.0;
+          col = mix(col, vec3(0.74, 0.70, 0.88), ring * front * 0.62);
+        }
+
         // Drifting stratus, lit from the moon side
         if (dir.y > 0.0) {
           vec2 cp = dir.xz / (h + 0.13) * vec2(0.62, 0.95) + vec2(uTime * 0.006, 0.0);
-          float c = fbm2(cp + fbm2(cp * 1.7) * 0.55);
+          float c = fbm2(cp + fbmFast(cp * 1.7) * 0.55);
           float dens = smoothstep(0.44, 0.76, c) * smoothstep(0.015, 0.10, h) * (1.0 - smoothstep(0.42, 0.85, h));
           float lit = pow(max(md, 0.0), 5.0);
           vec3 cloud = mix(vec3(0.075, 0.085, 0.17), vec3(0.80, 0.50, 0.52), lit * (1.05 - dens * 0.55));
@@ -110,6 +131,7 @@ export function createNightSkyMaterial(): THREE.ShaderMaterial {
 export function createNightRockMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
+    uniforms: { ...NOISE_UNIFORMS },
     vertexShader: /* glsl */ `
       attribute float aRoad;
       varying vec3 vWp;
@@ -153,7 +175,7 @@ export function createNightRockMaterial(): THREE.ShaderMaterial {
         float bed = noise2(vec2((vWp.y + bend) * 0.42, 3.0)) * 0.65 + noise2(vec2((vWp.y + bend) * 1.7, 9.0)) * 0.35;
         vec3 rock = mix(vec3(0.115, 0.085, 0.105), vec3(0.37, 0.262, 0.215), smoothstep(0.22, 0.78, bed));
         rock *= 0.55 + 0.62 * smoothstep(0.35, 1.25, h0);
-        float patchN = fbm2(vWp.xz * 0.07);
+        float patchN = fbmFast(vWp.xz * 0.07);
         vec3 ground = mix(vec3(0.075, 0.095, 0.085), vec3(0.155, 0.135, 0.125), smoothstep(0.35, 0.62, patchN));
         ground *= 0.75 + 0.5 * noise2(vWp.xz * 1.3);
         vec3 albedo = mix(rock, ground, flatness);
@@ -175,7 +197,7 @@ export function createNightRockMaterial(): THREE.ShaderMaterial {
 
 export function createNightWaterMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       void main() {
@@ -225,7 +247,7 @@ export function createNightWaterMaterial(): THREE.ShaderMaterial {
 /** Tower facades: windows are laid out in metres, so they never stretch with the building. */
 export function createNightTowerMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       varying vec3 vN;
@@ -302,7 +324,7 @@ export function createNightTowerMaterial(): THREE.ShaderMaterial {
 export function createNightPropMaterial(sway: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uSway: { value: sway } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uSway: { value: sway } },
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform float uSway;
@@ -347,7 +369,7 @@ export function createNightPropMaterial(sway: number): THREE.ShaderMaterial {
 /** Soft additive halos drawn as one Points object. Attributes: aColor (vec3), aSize (metres), aBlink (0..1). */
 export function createGlowPointsMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uViewH: { value: 720 } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uViewH: { value: 720 } },
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform float uViewH;

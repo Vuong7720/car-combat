@@ -133,15 +133,31 @@ export interface ScatterOptions {
   /** How deep the base is buried, relative to scale. */
   sink: number;
   tilt: number;
+  castShadow?: boolean;
+  /** Beyond this many metres from the camera a patch is not drawn at all. */
+  far?: number;
 }
 
-/** Scatters instances on the terrain beside the track, denser near the road. */
-export function scatterAlongTrack(o: ScatterOptions): THREE.InstancedMesh {
+const PATCH = 150;
+
+/** Hides scattered patches further than their `far` distance. Call once per frame. */
+export function cullPatches(patches: THREE.Object3D[], camera: THREE.Vector3) {
+  for (const p of patches) {
+    const s = (p as THREE.InstancedMesh).boundingSphere!;
+    p.visible = s.center.distanceTo(camera) - s.radius < p.userData.far;
+  }
+}
+
+/**
+ * Scatters instances on the terrain beside the track, denser near the road. They are split into
+ * patches by position, so the view and the shadow map only process the ones they can see.
+ */
+export function scatterAlongTrack(o: ScatterOptions): THREE.Group {
   const { track, rand, heightAt } = o;
   const dummy = new THREE.Object3D();
-  const mats: THREE.Matrix4[] = [];
-  const roads: number[] = [];
-  for (let attempt = 0; attempt < o.count * 14 && mats.length < o.count; attempt++) {
+  const patches = new Map<string, { mats: THREE.Matrix4[]; roads: number[] }>();
+  let placed = 0;
+  for (let attempt = 0; attempt < o.count * 14 && placed < o.count; attempt++) {
     const s = track.samples[Math.floor(rand() * track.samples.length)];
     if (s.zone === 'bridge') continue;
     const lat = (rand() < 0.5 ? -1 : 1) * (s.halfWidth + 5 + Math.pow(rand(), 1.6) * o.reach);
@@ -158,12 +174,26 @@ export function scatterAlongTrack(o: ScatterOptions): THREE.InstancedMesh {
     dummy.rotation.set((rand() - 0.5) * o.tilt, rand() * Math.PI * 2, (rand() - 0.5) * o.tilt);
     dummy.scale.set(k * (0.85 + rand() * 0.3), k, k * (0.85 + rand() * 0.3));
     dummy.updateMatrix();
-    mats.push(dummy.matrix.clone());
-    roads.push(dist - sample.halfWidth);
+    const key = `${Math.floor(x / PATCH)},${Math.floor(z / PATCH)}`;
+    if (!patches.has(key)) patches.set(key, { mats: [], roads: [] });
+    const patch = patches.get(key)!;
+    patch.mats.push(dummy.matrix.clone());
+    patch.roads.push(dist - sample.halfWidth);
+    placed++;
   }
-  const inst = new THREE.InstancedMesh(o.geo, o.mat, mats.length);
-  mats.forEach((m, i) => inst.setMatrixAt(i, m));
-  o.geo.setAttribute('aRoad', new THREE.InstancedBufferAttribute(new Float32Array(roads), 1));
-  inst.computeBoundingSphere();
-  return inst;
+  const group = new THREE.Group();
+  for (const { mats, roads } of patches.values()) {
+    // Same vertex buffers for every patch; only the per-instance road distance differs
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(o.geo.index);
+    for (const [name, attr] of Object.entries(o.geo.attributes)) geo.setAttribute(name, attr);
+    geo.setAttribute('aRoad', new THREE.InstancedBufferAttribute(new Float32Array(roads), 1));
+    const inst = new THREE.InstancedMesh(geo, o.mat, mats.length);
+    mats.forEach((m, i) => inst.setMatrixAt(i, m));
+    inst.computeBoundingSphere();
+    inst.castShadow = o.castShadow ?? false;
+    inst.userData.far = o.far ?? Infinity;
+    group.add(inst);
+  }
+  return group;
 }

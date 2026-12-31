@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { loftBody, loftPanel, sweepFender, tyreGeometry, BodyStation } from './carBody';
 import { CarTypeId } from '../config/constants';
+import { mergeStatic } from '../utils/mergeStatic';
 import { createBlobShadowTexture, createCarDecalTexture } from './textures';
 
 export interface ChibiCarRig {
@@ -257,6 +258,8 @@ function createWheelAssembly(
   return pivot;
 }
 
+const linerMats = new WeakMap<THREE.Material, THREE.Material>();
+
 /**
  * Thick sculptural fender arch + dark inner wheel-well housing.
  */
@@ -287,8 +290,12 @@ function createFenderArch(
   );
   linerGeo.rotateZ(Math.PI / 2);
   linerGeo.rotateX(Math.PI / 2);
-  const linerMat = mats.chassisMat.clone();
-  linerMat.side = THREE.DoubleSide;
+  let linerMat = linerMats.get(mats.chassisMat);
+  if (!linerMat) {
+    linerMat = mats.chassisMat.clone();
+    linerMat.side = THREE.DoubleSide;
+    linerMats.set(mats.chassisMat, linerMat);
+  }
   const liner = new THREE.Mesh(linerGeo, linerMat);
   g.add(liner);
 
@@ -1361,6 +1368,10 @@ export function buildChibiCar(
     lv3Parts.push(rcLv3);
   }
 
+  mergeStatic(bodyGroup, [
+    turretGroup, sawRing, dualSawRing, rcGyroRing, ...wheels, ...frontWheels, ...teslaRings, ...lv2Parts, ...lv3Parts,
+  ]);
+
   // Collect all painted/chassis meshes for clean white hit-flash
   const flashMeshes: THREE.Mesh[] = [];
   const origMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
@@ -1400,6 +1411,7 @@ export function buildChibiCar(
     sp.position.set(sx, 0.56, frontZ + 0.46);
     spikeBumper.add(sp);
   }
+  mergeStatic(spikeBumper);
   bodyGroup.add(spikeBumper);
 
   // Energy Shield Dome (AdditiveBlending shader VFX)
@@ -1490,21 +1502,22 @@ export function buildChibiCar(
   coreShadow.position.z = 0.004;
   blobShadow.add(coreShadow);
 
-  const tireShadowMats: THREE.MeshBasicMaterial[] = [];
+  const tMat = new THREE.MeshBasicMaterial({
+    map: getBlobTex(),
+    color: '#000000',
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const tireShadows = new THREE.Group();
   for (const [fx, fz, fw, fl] of wheelFootprints) {
-    const tMat = new THREE.MeshBasicMaterial({
-      map: getBlobTex(),
-      color: '#000000',
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
-    });
     const tMesh = new THREE.Mesh(new THREE.PlaneGeometry(fw, fl), tMat);
     // In blobShadow local space (rotated -PI/2 around X): local +Y maps to world -Z
     tMesh.position.set(fx, -fz, 0.008);
-    blobShadow.add(tMesh);
-    tireShadowMats.push(tMat);
+    tireShadows.add(tMesh);
   }
+  mergeStatic(tireShadows);
+  blobShadow.add(tireShadows);
   root.add(blobShadow);
 
   const setHitFlash = (flashing: boolean) => {
@@ -1605,9 +1618,7 @@ export function buildChibiCar(
     blobShadow.scale.setScalar(heightScale);
     (blobShadow.material as THREE.MeshBasicMaterial).opacity = 0.78 * heightScale;
     (coreShadow.material as THREE.MeshBasicMaterial).opacity = 0.86 * heightScale;
-    for (const tMat of tireShadowMats) {
-      tMat.opacity = 0.78 * heightScale;
-    }
+    tMat.opacity = 0.78 * heightScale;
   };
 
   return {

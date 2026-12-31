@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStatic } from '../utils/mergeStatic';
 import { RACE_TRACKS } from './raceConstants';
 import { RaceTrackSpline } from './trackSpline';
 import { createBoostPadMaterial } from './shaders/trackFxShader';
@@ -727,6 +728,7 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
     }
   }
 
+  const beaconMat = new THREE.MeshBasicMaterial({ color: '#ffbe0b' });
   for (const tPylon of [0.39, 0.49]) {
     const s = track.getSampleAtT(tPylon);
     const pylon = new THREE.Group();
@@ -741,7 +743,7 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
 
       const beacon = new THREE.Mesh(
         new THREE.SphereGeometry(1.0, 10, 10),
-        new THREE.MeshBasicMaterial({ color: '#ffbe0b' })
+        beaconMat
       );
       beacon.position.set(side * (s.halfWidth + 2.4), 33.8, 0);
       pylon.add(beacon);
@@ -923,6 +925,8 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
     signGroup.add(pole, board);
     group.add(signGroup);
   }
+
+  mergeStatic(group);
 
   const setStartLights = (litCount: number, isGo: boolean) => {
     for (let i = 0; i < startLightMats.length; i++) {

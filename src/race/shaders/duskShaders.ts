@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { NOISE_GLSL } from './noise';
+import { NOISE_GLSL, NOISE_UNIFORMS } from './noise';
 
 /** Direction towards the low evening sun. */
 export const DUSK_SUN_DIR = new THREE.Vector3(-0.56, 0.17, -0.8).normalize();
 
-const DUSK_COMMON = /* glsl */ `
+export const DUSK_COMMON = /* glsl */ `
   const vec3 SUN_DIR = vec3(${DUSK_SUN_DIR.x.toFixed(4)}, ${DUSK_SUN_DIR.y.toFixed(4)}, ${DUSK_SUN_DIR.z.toFixed(4)});
   const vec3 SUN_COL = vec3(1.62, 1.06, 0.62);
   ${NOISE_GLSL}
@@ -30,7 +30,7 @@ const DUSK_COMMON = /* glsl */ `
 
 export function createDuskSkyMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -56,15 +56,16 @@ export function createDuskSkyMaterial(): THREE.ShaderMaterial {
         if (dir.y > 0.0) {
           // High cirrus, combed by the wind
           vec2 q = dir.xz / (h + 0.22);
-          float ci = fbm2(q * vec2(0.9, 3.4) + vec2(uTime * 0.003, fbm2(q * 1.3) * 1.6));
+          float ci = fbm2(q * vec2(0.9, 3.4) + vec2(uTime * 0.003, fbmFast(q * 1.3) * 1.6));
           float cirrus = smoothstep(0.46, 0.80, ci) * smoothstep(0.12, 0.42, h);
           col = mix(col, mix(vec3(0.86, 0.74, 0.76), vec3(1.0, 0.83, 0.66), sd), cirrus * 0.55);
 
           // Cumulus banks: compare density towards the sun for bright rims and shaded bellies
           vec2 cp = dir.xz / (h + 0.16) * 1.15 + vec2(uTime * 0.005, 3.0);
-          float base = fbm2(cp + fbm2(cp * 2.1) * 0.35);
+          float warp = fbmFast(cp * 2.1) * 0.35;
+          float base = fbm2(cp + warp);
           float cov = smoothstep(0.50, 0.68, base) * smoothstep(0.02, 0.09, h) * (1.0 - smoothstep(0.34, 0.66, h));
-          float toward = fbm2(cp + normalize(SUN_DIR.xz) * 0.16 + fbm2(cp * 2.1) * 0.35);
+          float toward = fbm2(cp + normalize(SUN_DIR.xz) * 0.16 + warp);
           float lit = clamp((base - toward) * 4.5 + 0.42, 0.0, 1.0);
           vec3 shade = mix(vec3(0.50, 0.48, 0.60), vec3(0.78, 0.55, 0.50), pow(sd, 2.0));
           vec3 bright = mix(vec3(0.96, 0.82, 0.76), vec3(1.0, 0.86, 0.62), sd);
@@ -97,7 +98,7 @@ export function createDuskSkyMaterial(): THREE.ShaderMaterial {
 export function createDuskTerrainMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute float aRoad;
       varying vec3 vWp;
@@ -136,7 +137,7 @@ export function createDuskTerrainMaterial(): THREE.ShaderMaterial {
           N = normalize(N - (g / e - N * dot(g / e, N)) * amt * detail);
         }
 
-        float big = fbm2(vWp.xz * 0.035);
+        float big = fbmFast(vWp.xz * 0.035);
         float mid = noise2(vWp.xz * 0.32);
         float fine = noise2(vWp.xz * 2.3);
 
@@ -173,7 +174,7 @@ export function createDuskTerrainMaterial(): THREE.ShaderMaterial {
 /** Sea surface. `depthMap` holds terrain height over a centred square of side `extent`, for the shallows. */
 export function createDuskSeaMaterial(depthMap: THREE.Texture, extent: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uDepth: { value: depthMap }, uExtent: { value: extent } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uDepth: { value: depthMap }, uExtent: { value: extent } },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       void main() {
@@ -235,7 +236,7 @@ export function createDuskSeaMaterial(depthMap: THREE.Texture, extent: number): 
 export function createDuskPropMaterial(sway: number, translucency: number, lightModel = DUSK_COMMON): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uSway: { value: sway }, uTrans: { value: translucency } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uSway: { value: sway }, uTrans: { value: translucency } },
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform float uSway;
@@ -279,6 +280,7 @@ export function createDuskPropMaterial(sway: number, translucency: number, light
 /** Village houses: plaster walls with shuttered windows laid out in metres. Attribute `aRoof`: 1 on tiles. */
 export function createDuskHouseMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    uniforms: { ...NOISE_UNIFORMS },
     vertexShader: /* glsl */ `
       attribute float aRoof;
       varying vec3 vWp;

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
+import { addCanyonWonders, createGlowPoints, GlowSpot } from './wonders';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RaceEnvironmentVisuals } from './environment';
 import { RaceTrackSpline } from './trackSpline';
 import { buildBoulderGeometry, buildTunnelHill, paint, ridged, scatterAlongTrack, valueNoise } from './sceneryKit';
 import {
-  createGlowPointsMaterial,
   createNightPropMaterial,
   createNightRockMaterial,
   createNightSkyMaterial,
@@ -220,7 +220,7 @@ export function createNeonCanyonEnvironment(track: RaceTrackSpline): RaceEnviron
   if (hillGeo) group.add(new THREE.Mesh(hillGeo, rockMat));
 
   // Glow sprites are collected from every light source, then drawn in one call
-  const glow: { p: THREE.Vector3; c: THREE.Color; size: number; blink: number }[] = [];
+  const glow: GlowSpot[] = [];
 
   // 4. City: a near district on the canyon rim plus a distant skyline across the water
   const towerMat = createNightTowerMaterial();
@@ -284,6 +284,8 @@ export function createNeonCanyonEnvironment(track: RaceTrackSpline): RaceEnviron
       scale: () => 0.8 + Math.pow(rand(), 3) * 4.2,
     })
   );
+
+  const wonder = addCanyonWonders({ group, track, rand, heightAt: evalTerrainHeight }, glow);
 
   // 6. Street-lamp halos and light pools (positions mirror the lamps built in trackMesh)
   const poolMats: THREE.Matrix4[] = [];
@@ -390,21 +392,13 @@ export function createNeonCanyonEnvironment(track: RaceTrackSpline): RaceEnviron
     });
   }
 
-  const glowGeo = new THREE.BufferGeometry();
-  glowGeo.setAttribute('position', new THREE.Float32BufferAttribute(glow.flatMap((g) => g.p.toArray()), 3));
-  glowGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(glow.flatMap((g) => g.c.toArray()), 3));
-  glowGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(glow.map((g) => g.size), 1));
-  glowGeo.setAttribute('aBlink', new THREE.Float32BufferAttribute(glow.map((g) => g.blink), 1));
-  const glowMat = createGlowPointsMaterial();
-  const glowPoints = new THREE.Points(glowGeo, glowMat);
-  glowPoints.onBeforeRender = (renderer) => {
-    glowMat.uniforms.uViewH.value = renderer.domElement.height;
-  };
+  const { points: glowPoints, material: glowMat } = createGlowPoints(glow);
   group.add(glowPoints);
 
   const timed = [skyMat, lakeMat, towerMat, pineMat, glowMat];
   const update = (_dt: number, elapsed: number, cameraPos: THREE.Vector3) => {
     for (const m of timed) m.uniforms.uTime.value = elapsed;
+    wonder.update(elapsed);
     skyDome.position.copy(cameraPos);
     for (const d of drones) {
       const a = elapsed * d.speed + d.phase;
@@ -415,7 +409,7 @@ export function createNeonCanyonEnvironment(track: RaceTrackSpline): RaceEnviron
 
   const dispose = () => {
     // Geometries and textures are released by disposeGroupResources() in RaceManager
-    for (const m of [...timed, rockMat, boulderMat, poolMat]) m.dispose();
+    for (const m of [...timed, ...wonder.materials, rockMat, boulderMat, poolMat]) m.dispose();
   };
 
   return { group, sunDirection: NIGHT_MOON_DIR.clone(), update, dispose };

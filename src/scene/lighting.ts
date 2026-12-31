@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createAlpineSkyMaterial } from '../race/shaders/alpineShaders';
 import { createDuskSkyMaterial } from '../race/shaders/duskShaders';
 import { createNightSkyMaterial } from '../race/shaders/nightShaders';
+import { createResolutionGovernor } from './resolutionGovernor';
 import { isTouchDevice } from '../utils/mobile';
 
 export type GraphicsQuality = 'high' | 'smooth';
@@ -126,9 +127,6 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
       hemiLight.groundColor.set('#6b523c');
       hemiLight.intensity = 0.7;
       scene.environmentIntensity = 0.7;
-      const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
-      renderer.setSize(window.innerWidth, window.innerHeight);
     } else if (nextMode === 'race_alpine') {
       camera.far = 2600;
       camera.fov = 57;
@@ -141,9 +139,6 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
       hemiLight.groundColor.set('#aebccd');
       hemiLight.intensity = 0.6;
       scene.environmentIntensity = 0.5;
-      const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
-      renderer.setSize(window.innerWidth, window.innerHeight);
     } else if (nextMode === 'race_neon') {
       camera.far = 2600;
       camera.fov = 57;
@@ -156,9 +151,6 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
       hemiLight.groundColor.set('#2a2018');
       hemiLight.intensity = 1.25;
       scene.environmentIntensity = 1.25;
-      const raceMaxPR = quality === 'high' ? 1.5 : 1.0;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, raceMaxPR));
-      renderer.setSize(window.innerWidth, window.innerHeight);
     } else {
       camera.far = 1400;
       camera.fov = 46;
@@ -171,8 +163,9 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
       hemiLight.groundColor.set('#6b523c');
       hemiLight.intensity = 0.75;
       scene.environmentIntensity = 0.75;
-      applyResolution();
     }
+    governor.reset();
+    applyResolution();
   };
 
   const updateShadowTarget = (x: number, z: number) => {
@@ -189,12 +182,14 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     sunLight.target.updateMatrixWorld();
   };
 
+  const governor = createResolutionGovernor();
   const applyResolution = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    // The race scenery is shaded per pixel, so it starts from a lower ceiling than the arena
     const maxPR =
-      quality === 'high' ? (isMobile ? 1.75 : 2) : isMobile ? 1.15 : 1.25;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPR));
+      envMode === 'battle' ? (quality === 'high' ? (isMobile ? 1.75 : 2) : isMobile ? 1.15 : 1.25) : quality === 'high' ? 1.5 : 1.0;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPR) * governor.scale);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
@@ -206,6 +201,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   };
 
   const renderFrame = () => {
+    if (governor.frame(performance.now())) applyResolution();
     renderer.render(scene, camera);
   };
 

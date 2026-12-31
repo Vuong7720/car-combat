@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { loftBody } from '../models/carBody';
 import { TrackSample } from './raceTypes';
 import { RaceTrackSpline } from './trackSpline';
+import { addBayWonders, WORLD_TREE } from './wonders';
 import { buildBoulderGeometry, buildTunnelHill, paint, ridged, scatterAlongTrack, valueNoise } from './sceneryKit';
 import {
   createDuskHouseMaterial,
@@ -20,7 +21,7 @@ export interface RaceEnvironmentVisuals {
   dispose: () => void;
 }
 
-const rgb = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
+export const rgb = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 
 export function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const flat = parts.map((p) => {
@@ -35,15 +36,15 @@ export function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry 
 }
 
 /** Tapered tube through a list of points. */
-function limb(points: THREE.Vector3[], r0: number, r1: number, sides: number): THREE.BufferGeometry {
+export function limb(points: THREE.Vector3[], r0: number, r1: number, sides: number, perPoint = 3, ripple = 0.07): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points);
-  const segs = points.length * 3;
+  const segs = points.length * perPoint;
   const geo = new THREE.TubeGeometry(curve, segs, 1, sides, false);
   const p = geo.attributes.position;
   const c = new THREE.Vector3();
   for (let i = 0; i <= segs; i++) {
     curve.getPointAt(i / segs, c);
-    const r = THREE.MathUtils.lerp(r0, r1, i / segs) * (1 + (i % 2) * 0.07);
+    const r = THREE.MathUtils.lerp(r0, r1, i / segs) * (1 + (i % 2) * ripple);
     for (let j = 0; j <= sides; j++) {
       const k = i * (sides + 1) + j;
       p.setXYZ(k, c.x + (p.getX(k) - c.x) * r, c.y + (p.getY(k) - c.y) * r, c.z + (p.getZ(k) - c.z) * r);
@@ -320,6 +321,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
     return Math.max(along, across, 0);
   };
   const byGrandstand = (x: number, z: number) => standGap(x, z) < 2;
+  const byWorldTree = (x: number, z: number) => Math.hypot(x - WORLD_TREE.x, z - WORLD_TREE.z) < WORLD_TREE.clear;
 
   const heightAt = (x: number, z: number): number => {
     const { dist, sample } = track.distanceToTrack(x, z);
@@ -417,7 +419,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
     if (sample.zone === 'bridge' || dist < sample.halfWidth + 21 || dist > 190) continue;
     if (sample.zone === 'tunnel' && dist < sample.halfWidth + 42) continue;
     const y = heightAt(x, z);
-    if (y < 4 || y > 46 || byGrandstand(x, z)) continue;
+    if (y < 4 || y > 46 || byGrandstand(x, z) || byWorldTree(x, z)) continue;
     const [gx, gz] = [heightAt(x + 4, z) - heightAt(x - 4, z), heightAt(x, z + 4) - heightAt(x, z - 4)];
     if (Math.hypot(gx, gz) / 8 > 0.85) continue;
     if (taken.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < 170)) continue;
@@ -439,7 +441,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
     group.add(inst);
   });
   const clearOfBuildings = (x: number, z: number, r: number) =>
-    !byGrandstand(x, z) && !taken.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < r * r);
+    !byGrandstand(x, z) && !byWorldTree(x, z) && !taken.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < r * r);
 
   // 6. Vegetation
   const palmMat = createDuskPropMaterial(0.014, 0.55);
@@ -448,22 +450,21 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
   const stoneMat = createDuskPropMaterial(0, 0);
   const on = { track, rand, heightAt };
   const palms = scatterAlongTrack({
-    ...on, geo: buildPalm(), mat: palmMat, count: 170, reach: 60, sink: 0.1, tilt: 0.12,
+    ...on, castShadow: true, geo: buildPalm(), mat: palmMat, count: 170, reach: 60, sink: 0.1, tilt: 0.12,
     accept: (p) => p.dist > p.hw + 8.5 && p.y > 1.1 && p.y < 12 && p.slope < 0.7 && p.sample.zone !== 'hills' && clearOfBuildings(p.x, p.z, 8),
     scale: () => 0.85 + rand() * 0.45,
   });
   const pines = scatterAlongTrack({
-    ...on, geo: buildUmbrellaPine(), mat: treeMat, count: 130, reach: 115, sink: 0.1, tilt: 0.08,
+    ...on, castShadow: true, geo: buildUmbrellaPine(), mat: treeMat, count: 130, reach: 115, sink: 0.1, tilt: 0.08,
     accept: (p) => p.dist > p.hw + 11 && p.y > 4 && p.slope < 0.9 && p.sample.zone !== 'beach' && clearOfBuildings(p.x, p.z, 9) && valueNoise(p.x * 0.025, p.z * 0.025) > 0.4,
     scale: () => 0.9 + rand() * 0.7,
   });
   const cypresses = scatterAlongTrack({
-    ...on, geo: buildCypress(), mat: treeMat, count: 210, reach: 130, sink: 0.05, tilt: 0.05,
+    ...on, castShadow: true, geo: buildCypress(), mat: treeMat, count: 210, reach: 130, sink: 0.05, tilt: 0.05,
     accept: (p) => p.dist > p.hw + 9 && p.y > 4 && p.slope < 1.0 && p.sample.zone !== 'beach' && clearOfBuildings(p.x, p.z, 7) && valueNoise(p.x * 0.03 + 50, p.z * 0.03) > 0.45,
     scale: () => 0.75 + rand() * 0.75,
   });
   // Long evening shadows across the asphalt come from the trees nearest the road
-  for (const trees of [palms, pines, cypresses]) trees.castShadow = true;
   group.add(
     palms, pines, cypresses,
     scatterAlongTrack({
@@ -473,7 +474,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
       scale: () => 0.55 + rand() * 1.1,
     }),
     scatterAlongTrack({
-      ...on, geo: buildGrassClump(), mat: grassMat, count: 1500, reach: 38, sink: 0.05, tilt: 0.2,
+      ...on, far: 130, geo: buildGrassClump(), mat: grassMat, count: 1500, reach: 38, sink: 0.05, tilt: 0.2,
       accept: (p) => p.dist > p.hw + 4.2 && p.y > 2.2 && p.slope < 0.9 && !byGrandstand(p.x, p.z),
       scale: () => 0.8 + rand() * 0.9,
     }),
@@ -483,6 +484,8 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
       scale: () => 0.6 + Math.pow(rand(), 3) * 3.6,
     })
   );
+
+  const wonder = addBayWonders({ group, track, rand, heightAt }, terrainMat, treeMat);
 
   // 7. Grandstands on the start straight
   const steel = addGrandstands(group, s0, rand, '#efe6d8');
@@ -565,6 +568,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
   const timed = [skyMat, seaMat, terrainMat, palmMat, treeMat, grassMat];
   const update = (_dt: number, elapsed: number, cameraPos: THREE.Vector3) => {
     for (const m of timed) m.uniforms.uTime.value = elapsed;
+    wonder.update(elapsed);
     skyDome.position.copy(cameraPos);
     for (const b of sailers) {
       const a = elapsed * b.speed + b.phase;
@@ -584,7 +588,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
 
   const dispose = () => {
     // Geometries and mapped textures are released by disposeGroupResources() in RaceManager
-    for (const m of [...timed, houseMat, stoneMat]) m.dispose();
+    for (const m of [...timed, ...wonder.materials, houseMat, stoneMat]) m.dispose();
     depthTex.dispose();
   };
 

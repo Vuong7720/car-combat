@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NOISE_GLSL } from './noise';
+import { NOISE_GLSL, NOISE_UNIFORMS } from './noise';
 
 /** Direction towards the winter morning sun. */
 export const ALPINE_SUN_DIR = new THREE.Vector3(-0.62, 0.42, -0.66).normalize();
@@ -49,7 +49,7 @@ const WORLD_VERT = /* glsl */ `
 
 export function createAlpineSkyMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -67,17 +67,17 @@ export function createAlpineSkyMaterial(): THREE.ShaderMaterial {
         float az = atan(dir.z, dir.x);
         vec2 ring = vec2(cos(az), sin(az)) * scale + seed;
         float crest = fbm2(ring);
-        crest = pow(1.0 - abs(crest * 2.0 - 0.94), 2.0) * height + fbm2(ring * 5.0) * height * 0.22;
+        crest = pow(1.0 - abs(crest * 2.0 - 0.94), 2.0) * height + fbmFast(ring * 5.0) * height * 0.22;
         float mask = smoothstep(crest + 0.0015, crest - 0.0015, dir.y);
         if (mask <= 0.0) return col;
         float depth = (crest - dir.y) / height;
         // Gullies running down from the crest give the faces their shape
-        float g = fbm2(vec2(az * scale * 9.0 + depth * 2.5, dir.y * 26.0 + seed));
-        float g2 = fbm2(vec2(az * scale * 9.0 + depth * 2.5 + 0.12, dir.y * 26.0 + seed));
+        float g = fbmFast(vec2(az * scale * 9.0 + depth * 2.5, dir.y * 26.0 + seed));
+        float g2 = fbmFast(vec2(az * scale * 9.0 + depth * 2.5 + 0.12, dir.y * 26.0 + seed));
         float lit = clamp((g2 - g) * 7.0 + 0.55, 0.0, 1.0);
         vec3 snow = mix(vec3(0.47, 0.58, 0.77), vec3(0.99, 0.97, 0.93), lit);
         vec3 rock = mix(vec3(0.24, 0.28, 0.37), vec3(0.46, 0.45, 0.47), lit);
-        float bare = smoothstep(0.50, 0.66, fbm2(vec2(az * scale * 15.0, dir.y * 42.0)) + depth * 0.10);
+        float bare = smoothstep(0.50, 0.66, fbmFast(vec2(az * scale * 15.0, dir.y * 42.0)) + depth * 0.10);
         vec3 face = mix(snow, rock, bare * 0.8);
         return mix(col, mix(face, horizonColor(dir), haze + 0.35 * smoothstep(0.05, 0.0, dir.y)), mask);
       }
@@ -91,12 +91,13 @@ export function createAlpineSkyMaterial(): THREE.ShaderMaterial {
         col += vec3(1.0, 0.92, 0.78) * (pow(sd, 14.0) * 0.18 + pow(sd, 120.0) * 0.45);
 
         vec2 q = dir.xz / (h + 0.2);
-        float ci = fbm2(q * vec2(1.0, 3.0) + vec2(uTime * 0.004, fbm2(q * 1.2) * 1.8));
+        float ci = fbm2(q * vec2(1.0, 3.0) + vec2(uTime * 0.004, fbmFast(q * 1.2) * 1.8));
         col = mix(col, vec3(0.97, 0.98, 1.0), smoothstep(0.48, 0.82, ci) * smoothstep(0.08, 0.35, h) * 0.6);
         vec2 cp = dir.xz / (h + 0.18) * 1.3 + vec2(uTime * 0.006, 9.0);
-        float base = fbm2(cp + fbm2(cp * 2.0) * 0.4);
+        float warp = fbmFast(cp * 2.0) * 0.4;
+        float base = fbm2(cp + warp);
         float cov = smoothstep(0.56, 0.72, base) * smoothstep(0.05, 0.14, h) * (1.0 - smoothstep(0.4, 0.7, h));
-        float lift = clamp((base - fbm2(cp + normalize(SUN_DIR.xz) * 0.15 + fbm2(cp * 2.0) * 0.4)) * 4.0 + 0.6, 0.0, 1.0);
+        float lift = clamp((base - fbm2(cp + normalize(SUN_DIR.xz) * 0.15 + warp)) * 4.0 + 0.6, 0.0, 1.0);
         col = mix(col, mix(vec3(0.66, 0.73, 0.84), vec3(1.0, 0.99, 0.96), lift), cov * 0.9);
 
         col = mix(col, vec3(6.0, 5.6, 4.8), smoothstep(0.9993, 0.9996, dot(dir, SUN_DIR)));
@@ -114,7 +115,7 @@ export function createAlpineSkyMaterial(): THREE.ShaderMaterial {
 export function createAlpineTerrainMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
     vertexShader: WORLD_VERT,
     fragmentShader: /* glsl */ `
       varying vec3 vWp;
@@ -126,7 +127,7 @@ export function createAlpineTerrainMaterial(): THREE.ShaderMaterial {
         return noise3(p * vec3(0.12, 0.17, 0.12)) + noise3(p * vec3(0.42, 0.5, 0.42)) * 0.5 + noise3(p * vec3(1.6, 2.1, 1.6)) * 0.18;
       }
       float drift(vec2 p) {
-        return fbm2(p * 0.09 + fbm2(p * 0.05) * 2.0) + noise2(p * vec2(0.9, 0.35)) * 0.12;
+        return fbmFast(p * 0.09 + fbmFast(p * 0.05) * 2.0) + noise2(p * vec2(0.9, 0.35)) * 0.12;
       }
 
       void main() {
@@ -135,7 +136,7 @@ export function createAlpineTerrainMaterial(): THREE.ShaderMaterial {
         vec3 G = N;
         float dist = length(cameraPosition - vWp);
         float detail = 1.0 - smoothstep(110.0, 320.0, dist);
-        float big = fbm2(vWp.xz * 0.04);
+        float big = fbmFast(vWp.xz * 0.04);
         float h0 = rockHeight(vWp);
         // Snow holds on all but the steepest faces, and in streaks along the ledges
         float ledge = noise2(vec2(vWp.y * 0.55 + big * 8.0, dot(vWp.xz, vec2(0.03, 0.04)))) - 0.5;
@@ -178,6 +179,7 @@ export function createAlpineTerrainMaterial(): THREE.ShaderMaterial {
 /** Frozen lake: dark clear ice with cracks, trapped bubbles and wind-blown snow. */
 export function createIceMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    uniforms: { ...NOISE_UNIFORMS },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       void main() {
@@ -202,13 +204,13 @@ export function createIceMaterial(): THREE.ShaderMaterial {
         float fade = 1.0 - smoothstep(120.0, 420.0, dist);
         vec3 N = normalize(vec3((noise2(p * 0.3) - 0.5) * 0.05, 1.0, (noise2(p * 0.3 + 5.0) - 0.5) * 0.05));
         vec3 R = reflect(-V, N);
-        vec3 ice = mix(vec3(0.10, 0.27, 0.36), vec3(0.32, 0.55, 0.64), fbm2(p * 0.05));
+        vec3 ice = mix(vec3(0.10, 0.27, 0.36), vec3(0.32, 0.55, 0.64), fbmFast(p * 0.05));
         ice += vec3(0.45, 0.55, 0.60) * (crack(p * 0.055, 0.012) + crack(p * 0.13 + 7.0, 0.018) * 0.6) * fade;
         vec3 sky = mix(horizonColor(R), vec3(0.30, 0.50, 0.78), smoothstep(0.0, 0.5, abs(R.y)));
         float fres = 0.06 + 0.94 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
         vec3 col = mix(ice, sky, clamp(fres, 0.0, 0.85));
         col += SUN_COL * pow(max(dot(R, SUN_DIR), 0.0), 260.0) * 2.2;
-        float powder = smoothstep(0.50, 0.68, fbm2(p * vec2(0.035, 0.09) + 3.0) + noise2(p * 0.6) * 0.08);
+        float powder = smoothstep(0.50, 0.68, fbmFast(p * vec2(0.035, 0.09) + 3.0) + noise2(p * 0.6) * 0.08);
         col = mix(col, snowColor(vec3(0.0, 1.0, 0.0), vWp, 1.0, dist), powder * 0.92);
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }
@@ -219,6 +221,7 @@ export function createIceMaterial(): THREE.ShaderMaterial {
 /** Timber chalets. `aRoof`: 1 on snow, 0.5 on the stone base, 0 on wooden walls. */
 export function createChaletMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    uniforms: { ...NOISE_UNIFORMS },
     vertexShader: /* glsl */ `
       attribute float aRoof;
       varying vec3 vWp;
@@ -279,7 +282,7 @@ export function createSnowfallMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uViewH: { value: 720 } },
+    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uViewH: { value: 720 } },
     vertexShader: /* glsl */ `
       uniform float uTime, uViewH;
       attribute float aSeed;

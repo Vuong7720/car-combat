@@ -8,6 +8,7 @@ import { RACE_CAR_SPECS, RACE_CONFIG, RACE_ITEMS } from './raceConstants';
 import { createAlpineEnvironment } from './alpineEnvironment';
 import { createNeonCanyonEnvironment } from './cyberEnvironment';
 import { disposeGroupResources } from './disposeGroup';
+import { cullPatches } from './sceneryKit';
 import { createSunsetBayEnvironment, RaceEnvironmentVisuals } from './environment';
 import { carColors, playerColors, recordLap, recordRace } from '../game/progress';
 import { formatRaceTime, RaceHUDController, RaceResult } from './raceHUD';
@@ -83,6 +84,8 @@ export class RaceManager {
   currentTrackId: RaceTrackId = 'sunset_bay';
   private trackVisuals!: RaceTrackVisuals;
   private envVisuals!: RaceEnvironmentVisuals;
+  /** Scenery patches that are skipped beyond their own distance. */
+  private farPatches: THREE.Object3D[] = [];
   private itemSystem!: RaceItemSystem;
   private trackLoaded = false;
 
@@ -143,6 +146,10 @@ export class RaceManager {
     this.itemSystem = new RaceItemSystem(this.track);
 
     this.worldGroup.add(this.envVisuals.group);
+    this.farPatches = [];
+    this.envVisuals.group.traverse((o) => {
+      if (o.userData.far < Infinity) this.farPatches.push(o);
+    });
     this.worldGroup.add(this.trackVisuals.group);
     this.worldGroup.add(this.itemSystem.group);
     this.trackLoaded = true;
@@ -557,6 +564,7 @@ export class RaceManager {
     // 6. Chase Camera with Dynamic FOV & Rear-View Support
     this.updateChaseCamera(camera, dt);
     this.envVisuals.update(dt, nowTime, camera.position);
+    cullPatches(this.farPatches, camera.position);
 
     // 7. Update HUD
     hud.update(this.player, this.cars, this.raceElapsed, countdownText);

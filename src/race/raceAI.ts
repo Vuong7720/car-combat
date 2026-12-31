@@ -20,13 +20,14 @@ const tmpTarget = new THREE.Vector3();
 export function updateRaceAI(
   aiCars: RaceCarEntity[],
   allCars: RaceCarEntity[],
-  player: RaceCarEntity,
+  /** Bots ease off or push to stay near this car. */
+  pace: RaceCarEntity,
   track: RaceTrackSpline,
   mines: { x: number; z: number }[],
   dt: number
 ) {
   for (const car of aiCars) {
-    if (car.isPlayer) continue;
+    if (car.isHuman) continue;
 
     car.input.throttle = 1;
     car.input.brake = 0;
@@ -87,7 +88,7 @@ export function updateRaceAI(
     car.input.drift = sharpTurn && car.speed > 34 && Math.abs(car.input.steer) > 0.45;
 
     // Gentle rubber-banding relative to player so pack stays competitive without feeling unfair
-    const progressGap = car.totalProgress - player.totalProgress;
+    const progressGap = car.totalProgress - pace.totalProgress;
     if (progressGap > 0.16) {
       car.input.throttle = Math.max(0.84, car.aiSkill - 0.11);
     } else if (progressGap < -0.18) {

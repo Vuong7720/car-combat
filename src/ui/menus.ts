@@ -1,6 +1,6 @@
 import { CAR_SPECS, CarTypeId } from '../config/constants';
 import { CarEntity } from '../game/types';
-import { LobbyPlayer, NetRole } from '../net/multiplayer';
+import { LobbyPlayer, NetRole, RoomGame } from '../net/multiplayer';
 import { RACE_CAR_SPECS, RACE_CONFIG, RACE_TRACKS } from '../race/raceConstants';
 import { RaceTrackId } from '../race/raceTypes';
 import { escapeHtml, icon, musicButton, muteLabel, qualityLabel } from './icons';
@@ -24,6 +24,7 @@ export interface StartMenuState {
   role: NetRole;
   myId: string;
   lobbyPlayers: LobbyPlayer[];
+  roomPlaying: boolean;
   lobbyStatus: string;
   lobbyError: string;
 }
@@ -43,6 +44,7 @@ export interface StartMenuCallbacks {
   onLeaveRoom: () => void;
   onCopyInviteLink: () => Promise<boolean>;
   onHostStartMatch: () => void;
+  onSetRoomGame: (game: RoomGame) => void;
   onToggleMute: () => boolean;
   isMuted: () => boolean;
   onToggleQuality: () => 'high' | 'smooth';
@@ -66,7 +68,7 @@ export function renderStartMenu(
   state: StartMenuState,
   cb: StartMenuCallbacks
 ) {
-  const { playMode, selectedTrack, selectedCar, playerName, mpModalOpen, roomCode, joinCodePrefill, role, myId, lobbyPlayers, lobbyStatus, lobbyError } = state;
+  const { playMode, selectedTrack, selectedCar, playerName, mpModalOpen, roomCode, joinCodePrefill, role, myId, lobbyPlayers, roomPlaying, lobbyStatus, lobbyError } = state;
   const isRace = playMode === 'race';
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
@@ -98,6 +100,22 @@ export function renderStartMenu(
           row('<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>', 'chọn nâng cấp')) +
       row('Nhặt <b>lõi</b> rồi chạy về', 'trạm Tây hoặc Đông để ghi điểm. Mỗi lõi: +12% sát thương, -5% tốc độ.');
 
+  const roomGameHtml =
+    role === 'host'
+      ? `
+        <div class="room-game">
+          <button class="lobby-car-chip ${isRace ? 'selected' : ''}" data-room-mode="race">Đua Grand Prix</button>
+          <button class="lobby-car-chip ${isRace ? '' : 'selected'}" data-room-mode="battle">Đấu trường</button>
+        </div>
+        ${
+          isRace
+            ? `<div class="room-game room-tracks">${TRACK_IDS.map(
+                (id) => `<button class="lobby-car-chip ${id === selectedTrack ? 'selected' : ''}" data-room-track="${id}">${RACE_TRACKS[id].name}</button>`
+              ).join('')}</div>`
+            : ''
+        }`
+      : `<div class="room-game-info">${isRace ? `${icon('flag')}Đua: <span><b>${RACE_TRACKS[selectedTrack].name}</b>, ${RACE_CONFIG.TOTAL_LAPS} vòng</span>` : `${icon('target')}<b>Đấu trường</b>`}</div>`;
+
   const lobbyBodyHtml = inRoom
     ? `
       <div class="room-code-banner">
@@ -110,6 +128,7 @@ export function renderStartMenu(
         </button>
       </div>
 
+      <div class="lobby-columns">
       <div class="lobby-player-list">
         ${lobbyPlayers
           .map((p) => {
@@ -127,7 +146,10 @@ export function renderStartMenu(
           .join('')}
       </div>
 
-      <div class="lobby-note">Chỗ trống sẽ do máy lái cho đủ 8 xe.</div>
+      <div>
+      ${roomGameHtml}
+
+      <div class="lobby-note">Chỗ trống sẽ do máy lái cho đủ 8 xe. Trong phòng, xe nào cũng chọn được.</div>
 
       <div class="lobby-car-picker">
         ${carIds
@@ -141,10 +163,12 @@ export function renderStartMenu(
       <div class="lobby-footer-actions">
         ${
           role === 'host'
-            ? `<button id="btn-host-start" class="btn play-btn pause-btn">Bắt đầu trận</button>`
-            : `<div class="lobby-wait-pill">${icon('clock')}Đang chờ chủ phòng bắt đầu</div>`
+            ? `<button id="btn-host-start" class="btn play-btn pause-btn">${isRace ? 'Bắt đầu đua' : 'Bắt đầu trận'}</button>`
+            : `<div class="lobby-wait-pill">${icon('clock')}${roomPlaying ? 'Phòng đang có trận, bạn sẽ vào ván sau' : 'Đang chờ chủ phòng bắt đầu'}</div>`
         }
         <button id="btn-leave-room" class="btn exit-btn pause-btn-sm">Rời phòng</button>
+      </div>
+      </div>
       </div>
     `
     : `
@@ -312,7 +336,8 @@ export function renderStartMenu(
               isRace
                 ? selectedLock
                   ? `<button class="btn play-btn" disabled>${icon('lock')}${selectedLock}</button>`
-                  : `<button id="btn-play-race" class="btn play-btn">Bắt đầu đua</button>`
+                  : `<button id="btn-play-race" class="btn play-btn">Bắt đầu đua</button>
+                     <button id="btn-open-mp" class="btn mp-btn">${icon('users')}Đua cùng bạn</button>`
                 : `
                   <button id="btn-play-solo" class="btn play-btn">Chơi đơn</button>
                   <button id="btn-open-mp" class="btn mp-btn">${icon('users')}Chơi cùng bạn</button>
@@ -383,6 +408,12 @@ export function renderStartMenu(
     }, 2000);
   });
 
+  root.querySelectorAll<HTMLElement>('[data-room-mode]').forEach((el) =>
+    el.addEventListener('click', () => cb.onSetRoomGame({ mode: el.dataset.roomMode as PlayModeType, track: selectedTrack }))
+  );
+  root.querySelectorAll<HTMLElement>('[data-room-track]').forEach((el) =>
+    el.addEventListener('click', () => cb.onSetRoomGame({ mode: 'race', track: el.dataset.roomTrack as RaceTrackId }))
+  );
   root.querySelector('#btn-host-start')?.addEventListener('click', cb.onHostStartMatch);
   root.querySelector('#btn-leave-room')?.addEventListener('click', cb.onLeaveRoom);
 
@@ -454,6 +485,7 @@ export function renderEndScreen(
   root: HTMLElement,
   cars: CarEntity[],
   unlocked: string[],
+  room: 'host' | 'client' | null,
   onPlayAgain: () => void,
   onBackToMenu: () => void
 ) {
@@ -490,12 +522,12 @@ export function renderEndScreen(
         </table>
 
         <div class="end-actions">
-          <button id="btn-replay" class="btn play-btn">
-            Chơi lại
-          </button>
-          <button id="btn-end-menu" class="btn secondary-btn">
-            Chọn xe khác
-          </button>
+          ${
+            room === 'client'
+              ? `<span class="lobby-wait-pill">${icon('clock')}Chờ chủ phòng bắt đầu ván mới</span>`
+              : `<button id="btn-replay" class="btn play-btn">${room ? 'Cả phòng chơi lại' : 'Chơi lại'}</button>`
+          }
+          <button id="btn-end-menu" class="btn secondary-btn">${room ? 'Về phòng chờ' : 'Chọn xe khác'}</button>
         </div>
       </div>
     </div>

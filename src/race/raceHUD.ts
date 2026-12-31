@@ -7,6 +7,9 @@ import { MEDAL_NAMES, medalFor, nextMedal, trackRecord } from '../game/progress'
 import { medalTag, unlockedHtml } from '../ui/garage';
 import { bindTouchSettings, touchSettingButtons } from '../ui/touchSettings';
 
+/** null when playing alone. */
+export type RoomSeat = 'host' | 'client' | null;
+
 export interface RaceHUDController {
   update: (
     player: RaceCarEntity,
@@ -46,6 +49,7 @@ export function createRaceHUD(
     onToggleQuality: () => 'high' | 'smooth';
     initialQuality: 'high' | 'smooth';
     isTouch: boolean;
+    room: RoomSeat;
   }
 ): RaceHUDController {
   root.innerHTML = `
@@ -109,17 +113,21 @@ export function createRaceHUD(
     <!-- Pause Overlay -->
     <div id="race-pause-overlay" class="pause-overlay pointer-auto" style="display:none;">
       <div class="panel pause-card">
-        <div class="pause-title">Tạm dừng</div>
+        <div class="pause-title">${callbacks.room ? 'Cuộc đua vẫn đang chạy' : 'Tạm dừng'}</div>
         <div class="pause-sub">${RACE_TRACKS[track.trackId].name}</div>
         <div class="pause-actions">
           <button id="race-btn-resume" class="btn play-btn pause-btn">Tiếp tục</button>
-          <button id="race-btn-restart" class="btn secondary-btn pause-btn">${icon('restart')}Đua lại từ đầu</button>
+          ${
+            callbacks.room === 'client'
+              ? ''
+              : `<button id="race-btn-restart" class="btn secondary-btn pause-btn">${icon('restart')}${callbacks.room ? 'Cả phòng đua lại' : 'Đua lại từ đầu'}</button>`
+          }
           ${musicButton('btn pause-btn')}
           <button id="race-btn-quality" class="btn pause-btn">
             ${qualityLabel(callbacks.initialQuality)}
           </button>
           ${callbacks.isTouch ? touchSettingButtons('btn pause-btn') : ''}
-          <button id="race-btn-menu" class="btn secondary-btn pause-btn">${icon('menu')}Về menu chính</button>
+          <button id="race-btn-menu" class="btn secondary-btn pause-btn">${icon('menu')}${callbacks.room ? 'Rời phòng' : 'Về menu chính'}</button>
           <button id="race-btn-exit" class="btn exit-btn pause-btn">${icon('exit')}Thoát game</button>
         </div>
       </div>
@@ -408,15 +416,36 @@ export function renderRaceEndScreen(
   cars: RaceCarEntity[],
   trackId: RaceTrackId,
   result: RaceResult,
+  room: RoomSeat,
   onPlayAgain: () => void,
   onBackToMenu: () => void
-) {
+): { refresh: () => void } {
   const trackMeta = RACE_TRACKS[trackId];
-  const sorted = [...cars].sort((a, b) => a.rank - b.rank);
-  const player = sorted.find((c) => c.isPlayer)!;
-  const headline =
-    player.rank === 1 ? 'Vô địch!' : player.rank <= 3 ? `Lên bục, hạng ${player.rank}` : `Về đích hạng ${player.rank}`;
-  const winnerTime = sorted[0].finishTime;
+  const player = cars.find((c) => c.isPlayer)!;
+  const headline = !player.finished
+    ? 'Cuộc đua đã dừng'
+    : player.rank === 1 ? 'Vô địch!' : player.rank <= 3 ? `Lên bục, hạng ${player.rank}` : `Về đích hạng ${player.rank}`;
+  const rowsHtml = () => {
+    const sorted = [...cars].sort((a, b) => a.rank - b.rank);
+    const winnerTime = sorted[0].finishTime;
+    return sorted
+      .map((c) => {
+        const timeStr = !c.finished
+          ? room && c.isHuman ? 'Đang đua' : 'Đang về đích'
+          : c.rank === 1
+          ? formatRaceTime(c.finishTime)
+          : `+${(c.finishTime - winnerTime).toFixed(2)}`;
+        return `
+          <tr class="${c.isPlayer ? 'leaderboard-row-player' : ''}">
+            <td class="rank-cell">${c.rank}</td>
+            <td class="name-cell"><span class="car-swatch" style="background:${c.color}"></span>${escapeHtml(c.name)}${c.isPlayer ? ' (bạn)' : ''}</td>
+            <td class="dim">${c.spec.name}</td>
+            <td class="num">${timeStr}</td>
+          </tr>
+        `;
+      })
+      .join('');
+  };
 
   root.innerHTML = `
     <div class="end-overlay pointer-auto">
@@ -430,34 +459,16 @@ export function renderRaceEndScreen(
           <thead>
             <tr><th>Hạng</th><th>Tay đua</th><th>Xe</th><th class="num">Thời gian</th></tr>
           </thead>
-          <tbody>
-            ${sorted
-              .map((c) => {
-                const timeStr = !c.finished
-                  ? 'Đang về đích'
-                  : c.rank === 1
-                  ? formatRaceTime(c.finishTime)
-                  : `+${(c.finishTime - winnerTime).toFixed(2)}`;
-                return `
-                  <tr class="${c.isPlayer ? 'leaderboard-row-player' : ''}">
-                    <td class="rank-cell">${c.rank}</td>
-                    <td class="name-cell"><span class="car-swatch" style="background:${c.color}"></span>${escapeHtml(c.name)}${c.isPlayer ? ' (bạn)' : ''}</td>
-                    <td class="dim">${c.spec.name}</td>
-                    <td class="num">${timeStr}</td>
-                  </tr>
-                `;
-              })
-              .join('')}
-          </tbody>
+          <tbody id="race-end-rows">${rowsHtml()}</tbody>
         </table>
 
         <div class="end-actions">
-          <button id="btn-race-replay" class="btn play-btn">
-            Đua lại
-          </button>
-          <button id="btn-race-menu" class="btn secondary-btn">
-            Về menu chính
-          </button>
+          ${
+            room === 'client'
+              ? `<span class="lobby-wait-pill">${icon('clock')}Chờ chủ phòng bắt đầu ván mới</span>`
+              : `<button id="btn-race-replay" class="btn play-btn">${room ? 'Cả phòng đua lại' : 'Đua lại'}</button>`
+          }
+          <button id="btn-race-menu" class="btn secondary-btn">${room ? 'Về phòng chờ' : 'Về menu chính'}</button>
         </div>
       </div>
     </div>
@@ -465,4 +476,16 @@ export function renderRaceEndScreen(
 
   root.querySelector('#btn-race-replay')?.addEventListener('click', onPlayAgain);
   root.querySelector('#btn-race-menu')?.addEventListener('click', onBackToMenu);
+
+  // In a room the others may still be racing while this screen is up.
+  const rowsEl = root.querySelector('#race-end-rows') as HTMLElement;
+  let shown = '';
+  return {
+    refresh: () => {
+      const key = cars.map((c) => `${c.rank}${c.finished}`).join();
+      if (key === shown) return;
+      shown = key;
+      rowsEl.innerHTML = rowsHtml();
+    },
+  };
 }

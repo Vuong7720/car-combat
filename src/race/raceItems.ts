@@ -5,6 +5,7 @@ import {
   createItemBoxMaterial,
   createOilSlickMaterial,
 } from './shaders/trackFxShader';
+import { applyHitEffect, RaceWorldState } from './raceNet';
 import { RaceTrackSpline } from './trackSpline';
 import { RaceCarEntity, RaceItemId } from './raceTypes';
 
@@ -25,10 +26,13 @@ interface ItemBoxInstance {
   lateral: number;
   pos: THREE.Vector3;
   respawnTimer: number;
+  /** Client only: hidden here while the host confirms the pickup. */
+  claimed: number;
   phase: number;
 }
 
 interface OilMineInstance {
+  id: number;
   mesh: THREE.Mesh;
   x: number;
   y: number;
@@ -39,9 +43,10 @@ interface OilMineInstance {
 }
 
 interface HomingProjectile {
+  id: number;
   kind: 'rocket' | 'apex_strike';
   mesh: THREE.Group;
-  owner: RaceCarEntity;
+  owner: RaceCarEntity | null;
   target: RaceCarEntity | null;
   splineT: number;
   lateral: number;
@@ -52,9 +57,16 @@ interface HomingProjectile {
   life: number;
 }
 
+export function applyTurbo(car: RaceCarEntity) {
+  car.boostTimer = Math.max(car.boostTimer, 1.85);
+  car.boostPower = Math.max(car.boostPower, 0.56);
+}
+
 export class RaceItemSystem {
   readonly group = new THREE.Group();
   private boxes: ItemBoxInstance[] = [];
+  private nextId = 1;
+  private cb: RaceItemCallbacks | null = null;
   private mines: OilMineInstance[] = [];
   private projectiles: HomingProjectile[] = [];
   private parts: {
@@ -70,6 +82,7 @@ export class RaceItemSystem {
   private shieldMat: THREE.ShaderMaterial;
   private oilMat: THREE.ShaderMaterial;
   private coreMat: THREE.MeshBasicMaterial;
+  private oilGeo = new THREE.PlaneGeometry(5.2, 5.2);
 
   constructor(private track: RaceTrackSpline) {
     this.boxMat = createItemBoxMaterial();
@@ -105,6 +118,7 @@ export class RaceItemSystem {
           lateral,
           pos,
           respawnTimer: 0,
+          claimed: 0,
           phase: rowT * 18 + idx * 0.9,
         });
       });
@@ -147,52 +161,19 @@ export class RaceItemSystem {
     return this.mines;
   }
 
-  update(
-    cars: RaceCarEntity[],
-    dt: number,
-    elapsed: number,
-    raceStarted: boolean,
-    cb: RaceItemCallbacks
-  ) {
+  /** Everything that moves on its own, whoever is in charge of the rules. */
+  private animate(cars: RaceCarEntity[], elapsed: number) {
     this.boxMat.uniforms.uTime.value = elapsed;
     this.shieldMat.uniforms.uTime.value = elapsed;
     this.oilMat.uniforms.uTime.value = elapsed;
 
-    // 1. Update Item Boxes & Pickups
     for (const box of this.boxes) {
-      if (box.respawnTimer > 0) {
-        box.respawnTimer = Math.max(0, box.respawnTimer - dt);
-        box.mesh.visible = box.respawnTimer <= 0;
-        continue;
-      }
-
       box.mesh.rotation.y = elapsed * 1.8 + box.phase;
       box.mesh.rotation.x = Math.sin(elapsed * 1.4 + box.phase) * 0.35;
       box.mesh.position.y = box.pos.y + Math.sin(elapsed * 2.6 + box.phase) * 0.35;
-
-      if (!raceStarted) continue;
-
-      for (const car of cars) {
-        const dx = car.x - box.pos.x;
-        const dy = car.y + 1.0 - box.pos.y;
-        const dz = car.z - box.pos.z;
-        if (dx * dx + dz * dz < 11.5 && Math.abs(dy) < 3.6) {
-          box.respawnTimer = 4.0;
-          box.mesh.visible = false;
-          cb.onExplosionFx(box.pos.x, box.pos.y, box.pos.z, '#ffcf8a', 0.8);
-
-          if (!car.heldItem && car.rouletteTimer <= 0) {
-            car.rouletteTimer = 1.15;
-            car.rouletteDisplay = ALL_RACE_ITEM_IDS[Math.floor(Math.random() * ALL_RACE_ITEM_IDS.length)];
-            cb.onItemPickup(car);
-          }
-          break;
-        }
-      }
     }
-
-    // 2. Update Car Roulettes, Visual Buffs & Item Usage
     for (const car of cars) {
+      if (car.rouletteTimer > 0) car.rouletteDisplay = ALL_RACE_ITEM_IDS[Math.floor(elapsed * 16) % ALL_RACE_ITEM_IDS.length];
       if (car.shieldMesh) {
         car.shieldMesh.visible = car.shieldTimer > 0;
         if (car.shieldTimer > 0) {
@@ -206,11 +187,124 @@ export class RaceItemSystem {
           car.starHalo.position.y = 1.2 + Math.sin(elapsed * 9) * 0.25;
         }
       }
+    }
+  }
 
+  private touches(car: RaceCarEntity, box: ItemBoxInstance) {
+    const dx = car.x - box.pos.x;
+    const dz = car.z - box.pos.z;
+    return dx * dx + dz * dz < 11.5 && Math.abs(car.y + 1 - box.pos.y) < 3.6;
+  }
+
+  private takeBox(box: ItemBoxInstance, car: RaceCarEntity, cb: RaceItemCallbacks) {
+    if (box.respawnTimer <= 0) {
+      box.respawnTimer = 4.0;
+      box.mesh.visible = false;
+      cb.onExplosionFx(box.pos.x, box.pos.y, box.pos.z, '#ffcf8a', 0.8);
+    }
+    if (!car.heldItem && car.rouletteTimer <= 0) {
+      car.rouletteTimer = 1.15;
+      cb.onItemPickup(car);
+    }
+  }
+
+  /** Host: a player on another machine drove through this box. Someone may have beaten them by a blink; both get it. */
+  claimBox(index: number, car: RaceCarEntity) {
+    const box = this.boxes[index];
+    if (box && this.cb && (box.respawnTimer <= 0 || box.respawnTimer > 3.4)) this.takeBox(box, car, this.cb);
+  }
+
+  worldState(): RaceWorldState {
+    const r = (v: number) => Math.round(v * 1000) / 1000;
+    return {
+      boxes: this.boxes.flatMap((b, i) => (b.respawnTimer > 0 ? [i] : [])),
+      mines: this.mines.map((m) => [m.id, r(m.x), r(m.y), r(m.z)]),
+      shots: this.projectiles.map((p) => [p.id, p.kind === 'apex_strike' ? 1 : 0, Math.round(p.splineT * 1e5) / 1e5, r(p.lateral)]),
+    };
+  }
+
+  /** Client: match what the host says is on the track. */
+  applyWorldState(w: RaceWorldState, late: number) {
+    const taken = new Set(w.boxes);
+    this.boxes.forEach((b, i) => {
+      b.respawnTimer = taken.has(i) ? 1 : 0;
+      b.mesh.visible = b.respawnTimer <= 0 && b.claimed <= 0;
+    });
+
+    const mineIds = new Set(w.mines.map((m) => m[0]));
+    this.mines = this.mines.filter((m) => mineIds.has(m.id) || (this.group.remove(m.mesh), false));
+    for (const [id, x, y, z] of w.mines) {
+      if (!this.mines.some((m) => m.id === id)) this.layMine(id, x, y, z, '');
+    }
+
+    const shotIds = new Set(w.shots.map((s) => s[0]));
+    this.projectiles = this.projectiles.filter((p) => shotIds.has(p.id) || (this.group.remove(p.mesh), false));
+    for (const [id, apex, t, lateral] of w.shots) {
+      let p = this.projectiles.find((q) => q.id === id);
+      if (!p) p = this.launch(id, apex ? 'apex_strike' : 'rocket', null, null, t, lateral);
+      p.splineT = (t + (p.speed * late) / this.track.totalLength) % 1;
+      p.lateral = lateral;
+    }
+  }
+
+  /** Client: visuals only. Returns the boxes the local car just drove through, to be claimed from the host. */
+  updateRemote(cars: RaceCarEntity[], player: RaceCarEntity, dt: number, elapsed: number, cb: RaceItemCallbacks): number[] {
+    this.animate(cars, elapsed);
+    for (const p of this.projectiles) this.moveProjectile(p, dt, cb);
+    const claims: number[] = [];
+    this.boxes.forEach((box, i) => {
+      box.claimed = Math.max(0, box.claimed - dt);
+      if (box.claimed <= 0 && box.respawnTimer <= 0 && this.touches(player, box)) {
+        box.claimed = 0.8;
+        box.mesh.visible = false;
+        claims.push(i);
+      }
+    });
+    return claims;
+  }
+
+  private moveProjectile(p: HomingProjectile, dt: number, cb: RaceItemCallbacks) {
+    p.splineT = (p.splineT + (p.speed * dt) / this.track.totalLength) % 1;
+    const wp = this.track.getWorldPoint(p.splineT, p.lateral);
+    p.x = wp.x;
+    p.y = wp.y + (p.kind === 'apex_strike' ? 2.4 : 1.35);
+    p.z = wp.z;
+
+    const s = this.track.getSampleAtT(p.splineT);
+    p.mesh.position.set(p.x, p.y, p.z);
+    p.mesh.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
+    p.mesh.rotation.z += dt * 7;
+    const tail = p.kind === 'apex_strike' ? 2 : 1.3;
+    cb.onProjectileTrail(p.x - s.tangent.x * tail, p.y, p.z - s.tangent.z * tail, p.kind === 'apex_strike');
+  }
+
+  update(
+    cars: RaceCarEntity[],
+    dt: number,
+    elapsed: number,
+    raceStarted: boolean,
+    cb: RaceItemCallbacks
+  ) {
+    this.cb = cb;
+    this.animate(cars, elapsed);
+
+    // 1. Update Item Boxes & Pickups
+    for (const box of this.boxes) {
+      if (box.respawnTimer > 0) {
+        box.respawnTimer = Math.max(0, box.respawnTimer - dt);
+        box.mesh.visible = box.respawnTimer <= 0;
+        continue;
+      }
+      if (!raceStarted) continue;
+      // Cars on other machines claim their own boxes.
+      const car = cars.find((c) => !c.net && this.touches(c, box));
+      if (car) this.takeBox(box, car, cb);
+    }
+
+    // 2. Update Car Roulettes & Item Usage
+    for (const car of cars) {
       if (car.rouletteTimer > 0) {
         car.rouletteTimer -= dt;
-        const idx = Math.floor(elapsed * 16) % ALL_RACE_ITEM_IDS.length;
-        car.rouletteDisplay = ALL_RACE_ITEM_IDS[idx];
         if (car.rouletteTimer <= 0) {
           car.rouletteTimer = 0;
           const won = pickWeightedItemForRank(car.rank);
@@ -260,12 +354,9 @@ export class RaceItemSystem {
       const p = this.projectiles[i];
       p.life -= dt;
 
-      // Advance along spline
-      p.splineT = (p.splineT + (p.speed * dt) / this.track.totalLength) % 1;
-
       // Refresh target for Apex Strike (always hunts current #1)
       if (p.kind === 'apex_strike') {
-        const leader = cars.find((c) => c.rank === 1 && c.id !== p.owner.id);
+        const leader = cars.find((c) => c.rank === 1 && c.id !== p.owner?.id);
         if (leader) p.target = leader;
       }
 
@@ -278,17 +369,7 @@ export class RaceItemSystem {
         }
       }
 
-      const wp = this.track.getWorldPoint(p.splineT, p.lateral);
-      p.x = wp.x;
-      p.y = wp.y + (p.kind === 'apex_strike' ? 2.4 : 1.35);
-      p.z = wp.z;
-
-      const s = this.track.getSampleAtT(p.splineT);
-      p.mesh.position.set(p.x, p.y, p.z);
-      p.mesh.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
-      p.mesh.rotation.z += dt * 7;
-      const tail = p.kind === 'apex_strike' ? 2 : 1.3;
-      cb.onProjectileTrail(p.x - s.tangent.x * tail, p.y, p.z - s.tangent.z * tail, p.kind === 'apex_strike');
+      this.moveProjectile(p, dt, cb);
 
       // Check collision with mines (oil mine intercepts incoming rocket!)
       let exploded = false;
@@ -308,7 +389,7 @@ export class RaceItemSystem {
       // Check collision with cars
       if (!exploded) {
         for (const car of cars) {
-          if (car.id === p.owner.id) continue;
+          if (car.id === p.owner?.id) continue;
           if (p.kind === 'apex_strike' && p.target && car.id !== p.target.id) continue;
           const dist = Math.hypot(car.x - p.x, car.z - p.z);
           if (dist < (p.kind === 'apex_strike' ? 5.2 : 3.8)) {
@@ -353,8 +434,7 @@ export class RaceItemSystem {
     switch (item) {
       case 'turbo':
       case 'triple_turbo': {
-        car.boostTimer = Math.max(car.boostTimer, 1.85);
-        car.boostPower = Math.max(car.boostPower, 0.56);
+        applyTurbo(car);
         break;
       }
       case 'shield': {
@@ -365,25 +445,12 @@ export class RaceItemSystem {
         car.starTimer = 6.5;
         car.shrinkTimer = 0;
         car.spinTimer = 0;
-        if (car.isPlayer) cb.onBanner('Siêu Sao Vô Địch!', '#ffe39a');
         break;
       }
       case 'oil_mine': {
         const backX = car.x - Math.sin(car.yaw) * 4.2;
         const backZ = car.z - Math.cos(car.yaw) * 4.2;
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 5.2), this.oilMat);
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.position.set(backX, car.y + 0.14, backZ);
-        this.group.add(mesh);
-        this.mines.push({
-          mesh,
-          x: backX,
-          y: car.y,
-          z: backZ,
-          ownerId: car.id,
-          armTimer: 0.9,
-          life: 28,
-        });
+        this.layMine(this.nextId++, backX, car.y, backZ, car.id);
         break;
       }
       case 'rocket': {
@@ -415,6 +482,14 @@ export class RaceItemSystem {
     }
   }
 
+  private layMine(id: number, x: number, y: number, z: number, ownerId: string) {
+    const mesh = new THREE.Mesh(this.oilGeo, this.oilMat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, y + 0.14, z);
+    this.group.add(mesh);
+    this.mines.push({ id, mesh, x, y, z, ownerId, armTimer: 0.9, life: 28 });
+  }
+
   private projectileParts() {
     if (this.parts) return this.parts;
     const hull = new THREE.CylinderGeometry(0.34, 0.34, 2.1, 12).rotateX(Math.PI / 2);
@@ -432,6 +507,17 @@ export class RaceItemSystem {
   }
 
   private spawnProjectile(kind: 'rocket' | 'apex_strike', owner: RaceCarEntity, target: RaceCarEntity | null) {
+    this.launch(this.nextId++, kind, owner, target, (owner.splineT + 0.004) % 1, owner.lateralOffset);
+  }
+
+  private launch(
+    id: number,
+    kind: 'rocket' | 'apex_strike',
+    owner: RaceCarEntity | null,
+    target: RaceCarEntity | null,
+    splineT: number,
+    lateral: number
+  ): HomingProjectile {
     const g = new THREE.Group();
     const isApex = kind === 'apex_strike';
 
@@ -441,22 +527,26 @@ export class RaceItemSystem {
     for (const fin of parts.fins) g.add(new THREE.Mesh(fin, accent));
     if (isApex) g.scale.setScalar(1.6);
 
-    g.position.set(owner.x, owner.y + 1.4, owner.z);
+    const at = this.track.getWorldPoint(splineT, lateral);
+    g.position.set(at.x, at.y + 1.4, at.z);
     this.group.add(g);
 
-    this.projectiles.push({
+    const shot: HomingProjectile = {
+      id,
       kind,
       mesh: g,
       owner,
       target,
-      splineT: (owner.splineT + 0.004) % 1,
-      lateral: owner.lateralOffset,
-      x: owner.x,
-      y: owner.y + 1.4,
-      z: owner.z,
+      splineT,
+      lateral,
+      x: at.x,
+      y: at.y + 1.4,
+      z: at.z,
       speed: isApex ? 112 : 94,
       life: isApex ? 14 : 7.5,
-    });
+    };
+    this.projectiles.push(shot);
+    return shot;
   }
 
   private applyHit(
@@ -477,27 +567,14 @@ export class RaceItemSystem {
       return;
     }
 
-    victim.hitFlashTimer = 0.3;
-    victim.invulnTimer = 1.25;
-    if (item === 'emp') {
-      victim.shrinkTimer = 3.8;
-      victim.spinTimer = 0.65;
-      victim.speed *= 0.62;
-    } else if (item === 'apex_strike') {
-      victim.spinTimer = 1.65;
-      victim.speed *= 0.42;
-      victim.airborne = true;
-      victim.vy = 11.5;
-    } else {
-      victim.spinTimer = 1.25;
-      victim.speed *= 0.55;
-    }
+    applyHitEffect(victim, item);
     cb.onCarHitByItem(victim, attacker, item, false);
   }
 
   reset() {
     for (const b of this.boxes) {
       b.respawnTimer = 0;
+      b.claimed = 0;
       b.mesh.visible = true;
     }
     for (const m of this.mines) this.group.remove(m.mesh);
@@ -511,6 +588,7 @@ export class RaceItemSystem {
     this.boxMat.dispose();
     this.shieldMat.dispose();
     this.oilMat.dispose();
+    this.oilGeo.dispose();
     this.coreMat.dispose();
     if (this.parts) {
       const { hull, nose, fins, hullMat, rocketMat, apexMat } = this.parts;

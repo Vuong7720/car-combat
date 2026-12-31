@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { CarSpec, CarTypeId } from '../config/constants';
 import { ChibiCarRig } from '../models/chibiCars';
 
+import type { RemoteMotion } from './raceNet';
+
 export type RaceTrackId = 'sunset_bay' | 'neon_canyon' | 'frost_peak';
 
 export type RaceItemId =
@@ -75,6 +77,10 @@ export interface RaceCarEntity {
   id: string;
   name: string;
   isPlayer: boolean;
+  /** Driven by a person, here or on another machine. */
+  isHuman: boolean;
+  /** Set while the car is simulated on another machine. */
+  net: RemoteMotion | null;
   carType: CarTypeId;
   spec: CarSpec;
   raceSpec: RaceCarSpec;

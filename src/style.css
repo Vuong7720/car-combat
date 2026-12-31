@@ -875,6 +875,48 @@ kbd {
 }
 
 /* ---------- Results ---------- */
+/* Side by side on screens too short to stack, so the start button stays in view */
+@media (max-height: 600px) {
+  .mp-modal-card {
+    width: min(760px, 96vw);
+    max-width: none;
+  }
+  .mp-modal-card .pause-sub,
+  .lobby-note {
+    display: none;
+  }
+  .room-code-banner {
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+  .lobby-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: 14px;
+  }
+}
+
+.room-game {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.room-game .lobby-car-chip {
+  flex: 1;
+}
+
+.room-game-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.end-actions .lobby-wait-pill {
+  flex: 1;
+}
+
 .end-card {
   width: min(680px, 94vw);
   max-height: 95vh;
@@ -937,6 +979,12 @@ kbd {
 }
 
 .end-actions {
+  /* Reaches through the card's own padding so rows never show underneath */
+  position: sticky;
+  bottom: -26px;
+  margin-bottom: -26px;
+  padding: 8px 0 22px;
+  background: var(--panel-solid);
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
@@ -1900,6 +1948,12 @@ body.is-touch .mp-btn {
 body.is-touch .pause-card,
 body.is-touch .end-card {
   padding: 15px 18px;
+}
+
+body.is-touch .end-actions {
+  bottom: -15px;
+  margin-bottom: -15px;
+  padding-bottom: 12px;
 }
 
 body.is-touch .pause-title {

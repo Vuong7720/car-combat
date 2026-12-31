@@ -71,7 +71,7 @@ export function createAlpineEnvironment(track: RaceTrackSpline): RaceEnvironment
   // 1. Sky
   const skyMat = createAlpineSkyMaterial();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1600, 32, 20), skyMat);
-  sky.renderOrder = -10;
+  sky.renderOrder = 10; // after the solid scenery, so only visible sky is shaded
   group.add(sky);
 
   // 2. Terrain

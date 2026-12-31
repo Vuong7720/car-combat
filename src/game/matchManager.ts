@@ -146,6 +146,14 @@ export class MatchManager {
     this.startMatchFromRoster(roster, 'solo', 'player');
   }
 
+  /** Someone left the room mid-match: a bot takes the wheel. */
+  playerLeft(id: string) {
+    const car = this.cars.find((c) => c.id === id);
+    if (!car || this.role !== 'host') return;
+    car.isHuman = false;
+    this.remotePendingUpgrades.delete(id);
+  }
+
   startMatchFromRoster(roster: RosterEntry[], role: NetRole, localPlayerId: string) {
     this.cleanup();
     this.role = role;

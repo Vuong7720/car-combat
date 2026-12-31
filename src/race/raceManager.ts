@@ -9,18 +9,72 @@ import { createAlpineEnvironment } from './alpineEnvironment';
 import { createNeonCanyonEnvironment } from './cyberEnvironment';
 import { disposeGroupResources } from './disposeGroup';
 import { createSunsetBayEnvironment, RaceEnvironmentVisuals } from './environment';
-import { carColors, recordLap, recordRace } from '../game/progress';
+import { carColors, playerColors, recordLap, recordRace } from '../game/progress';
 import { formatRaceTime, RaceHUDController, RaceResult } from './raceHUD';
-import { RaceItemSystem } from './raceItems';
+import { applyTurbo, RaceItemCallbacks, RaceItemSystem } from './raceItems';
 import { stepRacePhysics } from './racePhysics';
 import { createRaceTrackVisuals, RaceTrackVisuals } from './trackMesh';
+import { LobbyPlayer } from '../net/multiplayer';
+import { assistSteer } from './steerAssist';
+import {
+  applyHitEffect, decodeCar, decodeStatus, encodeCar, encodeStatus,
+  RaceEvent, RaceGridEntry, RaceLink, RaceMessage,
+} from './raceNet';
 import { RaceTrackSpline } from './trackSpline';
-import { RaceCarEntity, RaceTrackId } from './raceTypes';
+import { RaceCarEntity, RaceItemId, RaceTrackId } from './raceTypes';
 
 /** Same colours as the drift meter in the HUD. */
 const DRIFT_COLORS = { 1: '#8cc4ff', 2: '#ffb238', 3: '#cda6ff' } as const;
 
+const BOT_CARS: CarTypeId[] = ['buggy', 'rc', 'monster', 'tank'];
+const SEND_INTERVAL = 1 / 20;
+/** A phone that has not finished loading by now joins the race when it can. */
+const READY_TIMEOUT = 20;
+
+const botEntry = (i: number): RaceGridEntry => {
+  const bot = BOT_PROFILES[i];
+  return {
+    id: `race_bot_${i}`,
+    name: bot.name,
+    carType: BOT_CARS[i % BOT_CARS.length],
+    isHuman: false,
+    color: bot.color,
+    accent: bot.accent,
+    numberStr: bot.number,
+  };
+};
+
+/** Bots start in front, people behind them in random order. */
+export function buildRoomGrid(players: LobbyPlayer[]): RaceGridEntry[] {
+  const people = players.slice(0, RACE_CONFIG.RACER_COUNT).map((p, i): RaceGridEntry => ({
+    id: p.id,
+    name: p.name,
+    carType: p.carType,
+    isHuman: true,
+    ...playerColors(p, i),
+    numberStr: String(i + 1).padStart(2, '0'),
+  }));
+  for (let i = people.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [people[i], people[j]] = [people[j], people[i]];
+  }
+  const bots = Array.from({ length: RACE_CONFIG.RACER_COUNT - people.length }, (_, i) => botEntry(i));
+  return [...bots, ...people];
+}
+
 export class RaceManager {
+  /** Set while racing with other people. */
+  link: RaceLink | null = null;
+  /** The result screen is up; a room race keeps running behind it. */
+  private finishShown = false;
+  /** Machines still loading. The countdown starts once everyone is on the grid. */
+  private waitingFor = new Set<string>();
+  private waiting = false;
+  private waitTime = 0;
+  private framesDrawn = 0;
+  private sendTimer = 0;
+  private lastNews = 0;
+  private hud: RaceHUDController | null = null;
   private airborneCars = new Set<string>();
   private playerWasAirborne = false;
   private scrapeTimer = 0;
@@ -116,6 +170,28 @@ export class RaceManager {
   }
 
   startRace(playerCarType: CarTypeId, playerName: string) {
+    const grid = Array.from({ length: 7 }, (_, i) => botEntry(i));
+    // Player starts in P6 for exciting overtakes right off the line!
+    grid.splice(5, 0, {
+      id: 'race_player',
+      name: playerName || 'TAY ĐUA 01',
+      carType: playerCarType,
+      isHuman: true,
+      ...carColors(playerCarType),
+      numberStr: '01',
+    });
+    this.startFromGrid(grid, 'race_player', null);
+  }
+
+  startFromGrid(roster: RaceGridEntry[], localId: string, link: RaceLink | null) {
+    this.link = link;
+    this.finishShown = false;
+    this.waitingFor = new Set(link?.role === 'host' ? roster.filter((r) => r.isHuman && r.id !== localId).map((r) => r.id) : []);
+    this.waiting = link !== null;
+    this.waitTime = 0;
+    this.framesDrawn = 0;
+    this.sendTimer = 0;
+    this.lastNews = performance.now();
     this.cleanupCars();
     this.itemSystem.reset();
     this.worldGroup.visible = true;
@@ -133,45 +209,7 @@ export class RaceManager {
     this.fireworkTimer = 0;
     this.trackVisuals.setStartLights(0, false);
 
-    const carTypes: CarTypeId[] = ['buggy', 'rc', 'monster', 'tank'];
-
-    // Build 8-car starting grid (2 columns x 4 rows right behind Start/Finish line)
-    // Player starts in P6 for exciting overtakes right off the line!
-    const roster: {
-      id: string;
-      name: string;
-      isPlayer: boolean;
-      carType: CarTypeId;
-      color: string;
-      accent: string;
-      numberStr: string;
-    }[] = [];
-
-    for (let i = 0; i < 7; i++) {
-      const bot = BOT_PROFILES[i];
-      const ct = carTypes[i % carTypes.length];
-      roster.push({
-        id: `race_bot_${i}`,
-        name: bot.name,
-        isPlayer: false,
-        carType: ct,
-        color: bot.color,
-        accent: bot.accent,
-        numberStr: bot.number,
-      });
-    }
-
-    const paint = carColors(playerCarType);
-    roster.splice(5, 0, {
-      id: 'race_player',
-      name: playerName || 'TAY ĐUA 01',
-      isPlayer: true,
-      carType: playerCarType,
-      color: paint.color,
-      accent: paint.accent,
-      numberStr: '01',
-    });
-
+    // 8-car starting grid: 2 columns x 4 rows right behind the Start/Finish line
     roster.forEach((entry, gridIdx) => {
       const row = Math.floor(gridIdx / 2);
       const col = gridIdx % 2 === 0 ? -1 : 1;
@@ -192,7 +230,13 @@ export class RaceManager {
       const car: RaceCarEntity = {
         id: entry.id,
         name: entry.name,
-        isPlayer: entry.isPlayer,
+        isPlayer: entry.id === localId,
+        isHuman: entry.isHuman,
+        // The host drives itself and the bots; a client drives only itself.
+        net:
+          link && entry.id !== localId && (link.role === 'client' || entry.isHuman)
+            ? { x: pos.x, y: pos.y, z: pos.z, yaw, vx: 0, vz: 0, yawVel: 0, age: 0 }
+            : null,
         carType: entry.carType,
         spec: CAR_SPECS[entry.carType],
         raceSpec: RACE_CAR_SPECS[entry.carType],
@@ -291,9 +335,15 @@ export class RaceManager {
     this.screenShake = Math.max(0, this.screenShake - dt * 2.8);
     this.wallScrapeFxCooldown = Math.max(0, this.wallScrapeFxCooldown - dt);
 
+    this.hud = hud;
+    const online = this.link !== null;
+    const isClient = this.link?.role === 'client';
+
     // 1. Countdown 3 - 2 - 1 - GO!
     let countdownText = '';
-    if (!this.raceStarted) {
+    if (this.waiting) {
+      this.waitForEveryone(dt, hud);
+    } else if (!this.raceStarted) {
       this.countdownTimer -= dt;
       if (this.countdownTimer > 2.4) {
         countdownText = '3';
@@ -331,15 +381,25 @@ export class RaceManager {
     }
 
     // 2. AI Drivers
-    if (this.raceStarted) {
+    if (this.raceStarted && !isClient) {
+      const people = this.cars.filter((c) => c.isHuman && !c.finished);
       updateRaceAI(
         this.cars,
         this.cars,
-        this.player,
+        people.sort((a, b) => a.rank - b.rank)[0] ?? this.player,
         this.track,
         this.itemSystem.getActiveMines(),
         dt
       );
+    }
+
+    // Past the flag the car cruises on by itself instead of parking on the racing line.
+    if (this.player.finished) {
+      const input = this.player.input;
+      input.throttle = 0.7;
+      input.brake = 0;
+      input.drift = false;
+      input.steer = assistSteer(this.player, this.track, 0);
     }
 
     // 3. Racing Physics & Drift Mini-Turbo
@@ -390,6 +450,17 @@ export class RaceManager {
           this.screenShake = Math.max(this.screenShake, 0.24);
         }
       },
+      onRam: (victim) => {
+        if (isClient) return;
+        const blocked = victim.shieldTimer > 0;
+        if (blocked) {
+          victim.shieldTimer = 0;
+          victim.invulnTimer = 1;
+        } else {
+          applyHitEffect(victim, 'ram');
+        }
+        this.emit({ e: 'hit', v: this.cars.indexOf(victim), item: 'ram', blocked });
+      },
       onLapComplete: (car, newLap) => {
         if (car.isPlayer) {
           const isFinal = newLap === RACE_CONFIG.TOTAL_LAPS;
@@ -421,65 +492,39 @@ export class RaceManager {
     if (this.raceStarted) this.updateTyreFx(dt);
 
     // 4. Items & Powerups System
-    this.itemSystem.update(this.cars, dt, this.raceElapsed, this.raceStarted, {
+    const itemCallbacks: RaceItemCallbacks = {
       onItemPickup: (car) => {
         if (car.isPlayer) this.audio.playItemPickup();
       },
       onItemLocked: (car, item) => {
-        if (car.isPlayer) {
-          this.audio.playItemLocked();
-          const meta = RACE_ITEMS[item];
-          hud.showBanner(meta.name, meta.color, 1.5);
-        }
+        if (car.isPlayer) this.showItemWon(item);
       },
-      onItemUsed: (car, item) => {
-        if (!car.isPlayer) return;
-        if (item === 'turbo' || item === 'triple_turbo' || item === 'star') {
-          this.audio.playBoost();
-          this.screenShake = Math.max(this.screenShake, 0.42);
-        } else if (item === 'emp') {
-          this.screenShake = Math.max(this.screenShake, 0.65);
-        } else if (item === 'rocket' || item === 'apex_strike') {
-          this.audio.playLaser();
-        } else if (item === 'shield') {
-          this.audio.playBankSuccess();
-        } else if (item === 'oil_mine') {
-          this.audio.playMortar();
-        }
-      },
-      onCarHitByItem: (victim, _attacker, item, blocked) => {
-        if (victim.isPlayer) {
-          if (blocked) {
-            this.audio.playBankSuccess();
-            hud.showBanner('Khiên đã chặn đòn', '#7ed3b2', 1.4);
-          } else {
-            this.screenShake = Math.max(this.screenShake, 0.72);
-            const meta = RACE_ITEMS[item];
-            hud.showBanner(`Trúng ${meta.name}!`, '#ff8a78', 1.5);
-          }
-        }
-      },
-      onExplosionFx: (x, y, z, color, scale) => {
-        // The blast travels with the car it hit, so the player sees it instead of driving out of it.
-        this.audio.playExplosion(this.loudness(x, z));
-        const hit = this.cars.find((c) => Math.hypot(c.x - x, c.z - z) < 6);
-        this.particles.emitBlast(x, y, z, color, 2.6 + scale * 1.5, hit ? hit.vx * 0.6 : 0, hit ? hit.vz * 0.6 : 0);
-      },
-      onLightningFx: (victim) => {
-        this.audio.playEmpThunder(this.loudness(victim.x, victim.z));
-        this.particles.emitLightning(victim.x + victim.vx * 0.12, victim.y, victim.z + victim.vz * 0.12, '#8cc4ff');
-      },
+      onItemUsed: (car, item) => this.emit({ e: 'used', v: this.cars.indexOf(car), item }),
+      onCarHitByItem: (victim, _attacker, item, blocked) =>
+        this.emit({ e: 'hit', v: this.cars.indexOf(victim), item, blocked }),
+      onExplosionFx: (x, y, z, color, scale) => this.emit({ e: 'boom', x, y, z, color, scale }),
+      onLightningFx: (victim) => this.emit({ e: 'bolt', v: this.cars.indexOf(victim) }),
       onProjectileTrail: (x, y, z, cold) => {
         this.particles.emitTrailPuff(x, y, z, cold ? '#8cc4ff' : '#ff9a3c', 0.6, 0.16, true);
         this.particles.emitTrailPuff(x, y, z, '#cfcac6', 0.5, 0.4, false);
       },
-      onBanner: (text, color) => {
-        hud.showBanner(text, color, 2.0);
-      },
-    });
+      onBanner: (text, color) => this.emit({ e: 'banner', text, color }),
+    };
+    if (isClient) {
+      for (const i of this.itemSystem.updateRemote(this.cars, this.player, dt, this.raceElapsed, itemCallbacks)) {
+        if (this.raceStarted) this.link!.send({ type: 'race_box', i });
+      }
+      if (this.player.itemUseQueued) {
+        this.player.itemUseQueued = false;
+        if (this.player.heldItem && this.player.rouletteTimer <= 0) this.link!.send({ type: 'race_use' });
+      }
+    } else {
+      this.itemSystem.update(this.cars, dt, this.raceElapsed, this.raceStarted, itemCallbacks);
+    }
+    if (online) this.sendState(dt, hud);
 
     // Celebration fireworks at finish gantry once player finishes
-    if (this.raceFinished) {
+    if (this.raceFinished && !this.finishShown) {
       this.fireworkTimer -= dt;
       if (this.fireworkTimer <= 0) {
         this.fireworkTimer = 0.35;
@@ -500,13 +545,14 @@ export class RaceManager {
         const { unlocked } = recordRace(this.currentTrackId, this.player.rank, this.player.finishTime);
         this.result.unlocked.push(...unlocked);
         if (this.result.unlocked.length) this.audio.playUnlock();
+        this.finishShown = true;
         onFinishCallback();
         return;
       }
     }
 
     // 5. Engine Audio
-    this.updateDrivingSound(dt);
+    if (!this.finishShown) this.updateDrivingSound(dt);
 
     // 6. Chase Camera with Dynamic FOV & Rear-View Support
     this.updateChaseCamera(camera, dt);
@@ -514,6 +560,168 @@ export class RaceManager {
 
     // 7. Update HUD
     hud.update(this.player, this.cars, this.raceElapsed, countdownText);
+  }
+
+  private waitForEveryone(dt: number, hud: RaceHUDController) {
+    this.waitTime += dt;
+    // The first frames compile shaders; only then is this machine really ready.
+    if (++this.framesDrawn === 4) {
+      hud.showBanner('Đang chờ mọi người vào vạch xuất phát', '#f4f1ea', READY_TIMEOUT);
+      if (this.link!.role === 'client') this.link!.send({ type: 'race_ready' });
+    }
+    if (this.link!.role === 'host' && this.framesDrawn > 4 && (this.waitingFor.size === 0 || this.waitTime > READY_TIMEOUT)) {
+      this.link!.send({ type: 'race_go' });
+      this.beginCountdown(0);
+    }
+  }
+
+  private beginCountdown(late: number) {
+    this.waiting = false;
+    this.countdownTimer = RACE_CONFIG.COUNTDOWN_SECONDS - late;
+    this.lastNews = performance.now();
+    this.hud?.showBanner('', undefined, 0);
+  }
+
+  private sendState(dt: number, hud: RaceHUDController) {
+    if (!this.raceStarted) return;
+    this.sendTimer += dt;
+    if (this.sendTimer >= SEND_INTERVAL) {
+      this.sendTimer %= SEND_INTERVAL;
+      const t = this.raceElapsed;
+      if (this.link!.role === 'client') {
+        this.link!.send({ type: 'race_state', t, car: encodeCar(this.player) });
+      } else {
+        this.link!.send({
+          type: 'race_snap',
+          t,
+          cars: this.cars.map(encodeCar),
+          status: this.cars.map(encodeStatus),
+          world: this.itemSystem.worldState(),
+        });
+      }
+    }
+    if (this.link!.role === 'client' && performance.now() - this.lastNews > 2500) {
+      this.lastNews = performance.now();
+      hud.showBanner('Mất tín hiệu từ chủ phòng, đang chờ', '#ff8a78', 2.4);
+    }
+  }
+
+  /** A message from another machine in the room. */
+  receive(msg: RaceMessage, from: string) {
+    if (!this.link || this.cars.length === 0) return;
+    if (this.link.role === 'host') {
+      const car = this.cars.find((c) => c.id === from && c.net);
+      if (!car) return;
+      if (msg.type === 'race_ready') this.waitingFor.delete(from);
+      else if (msg.type === 'race_state' && this.raceStarted) decodeCar(car, msg.car, this.raceElapsed - msg.t);
+      else if (msg.type === 'race_use') car.itemUseQueued = true;
+      else if (msg.type === 'race_box' && this.raceStarted) this.itemSystem.claimBox(msg.i, car);
+      return;
+    }
+    if (msg.type === 'race_go') this.beginCountdown(this.link.delay());
+    else if (msg.type === 'race_event') this.play(msg.ev);
+    else if (msg.type === 'race_snap') this.applySnapshot(msg);
+  }
+
+  private applySnapshot(msg: Extract<RaceMessage, { type: 'race_snap' }>) {
+    this.lastNews = performance.now();
+    // A phone that was still loading skips straight into the running race.
+    if (this.waiting) this.beginCountdown(RACE_CONFIG.COUNTDOWN_SECONDS);
+    if (!this.raceStarted) return;
+
+    // Keep one shared clock, so lap and finish times are comparable.
+    const late = this.link!.delay();
+    const drift = msg.t + late - this.raceElapsed;
+    this.raceElapsed += Math.abs(drift) > 0.5 ? drift : drift * 0.1;
+
+    this.cars.forEach((car, i) => {
+      if (car.net) decodeCar(car, msg.cars[i], late);
+      const { heldItem, rouletteTimer } = car;
+      decodeStatus(car, msg.status[i]);
+      if (!car.isPlayer) return;
+      if (rouletteTimer <= 0 && car.rouletteTimer > 0) this.audio.playItemPickup();
+      if (car.heldItem && !heldItem) this.showItemWon(car.heldItem);
+    });
+    this.itemSystem.applyWorldState(msg.world, late);
+  }
+
+  /** Someone left mid-race: the computer drives their car home. */
+  playerLeft(id: string) {
+    this.waitingFor.delete(id);
+    const car = this.cars.find((c) => c.id === id);
+    if (!car || this.link?.role !== 'host') return;
+    car.net = null;
+    car.isHuman = false;
+    this.emit({ e: 'banner', text: `${car.name} đã rời, máy lái thay`, color: '#f4f1ea' });
+  }
+
+  private showItemWon(item: RaceItemId) {
+    this.audio.playItemLocked();
+    this.hud?.showBanner(RACE_ITEMS[item].name, RACE_ITEMS[item].color, 1.5);
+  }
+
+  /** Host (or solo): play a moment here and on every other machine. */
+  private emit(ev: RaceEvent) {
+    if (this.link?.role === 'host') this.link.send({ type: 'race_event', ev });
+    this.play(ev);
+  }
+
+  private play(ev: RaceEvent) {
+    const isClient = this.link?.role === 'client';
+    const audible = !this.finishShown;
+    if (ev.e === 'boom') {
+      if (audible) this.audio.playExplosion(this.loudness(ev.x, ev.z));
+      // The blast travels with the car it hit, so the player sees it instead of driving out of it.
+      const hit = this.cars.find((c) => Math.hypot(c.x - ev.x, c.z - ev.z) < 6);
+      this.particles.emitBlast(ev.x, ev.y, ev.z, ev.color, 2.6 + ev.scale * 1.5, hit ? hit.vx * 0.6 : 0, hit ? hit.vz * 0.6 : 0);
+      return;
+    }
+    if (ev.e === 'banner') {
+      this.hud?.showBanner(ev.text, ev.color, 2.0);
+      return;
+    }
+
+    const car = this.cars[ev.v];
+    if (!car) return;
+    if (ev.e === 'bolt') {
+      if (audible) this.audio.playEmpThunder(this.loudness(car.x, car.z));
+      this.particles.emitLightning(car.x + car.vx * 0.12, car.y, car.z + car.vz * 0.12, '#8cc4ff');
+    } else if (ev.e === 'used') {
+      if (car.isPlayer) this.playOwnItem(car, ev.item, isClient);
+    } else if (!ev.blocked && !car.isPlayer) {
+      if (isClient) car.hitFlashTimer = 0.3;
+    } else if (car.isPlayer) {
+      if (isClient && !ev.blocked) applyHitEffect(car, ev.item);
+      if (!ev.blocked) this.screenShake = Math.max(this.screenShake, 0.72);
+      if (ev.item === 'ram') return;
+      if (ev.blocked) {
+        this.audio.playBankSuccess();
+        this.hud?.showBanner('Khiên đã chặn đòn', '#7ed3b2', 1.4);
+      } else {
+        this.hud?.showBanner(`Trúng ${RACE_ITEMS[ev.item].name}!`, '#ff8a78', 1.5);
+      }
+    }
+  }
+
+  private playOwnItem(car: RaceCarEntity, item: RaceItemId, isClient: boolean) {
+    if (item === 'turbo' || item === 'triple_turbo' || item === 'star') {
+      this.audio.playBoost();
+      this.screenShake = Math.max(this.screenShake, 0.42);
+      if (item === 'star') {
+        car.spinTimer = 0;
+        this.hud?.showBanner('Siêu Sao Vô Địch!', '#ffe39a', 2);
+      } else if (isClient) {
+        applyTurbo(car);
+      }
+    } else if (item === 'emp') {
+      this.screenShake = Math.max(this.screenShake, 0.65);
+    } else if (item === 'rocket' || item === 'apex_strike') {
+      this.audio.playLaser();
+    } else if (item === 'shield') {
+      this.audio.playBankSuccess();
+    } else if (item === 'oil_mine') {
+      this.audio.playMortar();
+    }
   }
 
   /** How loud something at this spot is to the player, 0..1. */
@@ -692,6 +900,7 @@ export class RaceManager {
   }
 
   cleanup() {
+    this.link = null;
     this.cleanupCars();
     this.itemSystem.reset();
     this.worldGroup.visible = false;

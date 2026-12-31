@@ -2,6 +2,14 @@ import Peer, { DataConnection } from 'peerjs';
 import { CarTypeId, UpgradeOption } from '../config/constants';
 import { ActiveExtractionZone } from '../game/powerups';
 import { CarInput, KillFeedItem } from '../game/types';
+import type { RaceLink, RaceMessage } from '../race/raceNet';
+import type { RaceTrackId } from '../race/raceTypes';
+
+/** What the host has picked for the room to play. */
+export interface RoomGame {
+  mode: 'race' | 'battle';
+  track: RaceTrackId;
+}
 
 export type NetRole = 'solo' | 'host' | 'client';
 
@@ -88,14 +96,17 @@ export type NetFxEvent =
 type NetMessage =
   | { type: 'join'; name: string; carType: CarTypeId; paint: string }
   | { type: 'car_change'; name: string; carType: CarTypeId; paint: string }
-  | { type: 'lobby_state'; roomCode: string; players: LobbyPlayer[]; yourId?: string }
+  | { type: 'lobby_state'; roomCode: string; players: LobbyPlayer[]; yourId?: string; game: RoomGame; playing: boolean }
   | { type: 'start_match'; roster: RosterEntry[] }
   | { type: 'input'; input: CarInput }
   | { type: 'upgrade_offer'; options: UpgradeOption[] }
   | { type: 'upgrade_pick'; index: number }
   | { type: 'snapshot'; data: NetSnapshot }
   | { type: 'fx'; event: NetFxEvent }
-  | { type: 'match_end' };
+  | { type: 'match_end' }
+  | { type: 'ping'; t: number }
+  | { type: 'pong'; t: number }
+  | RaceMessage;
 
 const ROOM_PREFIX = 'apex-bounty-room-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -121,6 +132,8 @@ export interface MultiplayerCallbacks {
   onUpgradeOffer: (options: UpgradeOption[]) => void;
   onRemoteUpgradePick: (playerId: string, index: number) => void;
   onMatchEnd: () => void;
+  onRaceMessage: (msg: RaceMessage, from: string) => void;
+  onPlayerLeft: (id: string) => void;
   onError: (msg: string) => void;
   onRoomClosed: (reason: string) => void;
 }
@@ -130,6 +143,11 @@ export class MultiplayerRoom {
   roomCode = '';
   myId = 'player';
   players: LobbyPlayer[] = [];
+  game: RoomGame = { mode: 'race', track: 'sunset_bay' };
+  /** A match is running; newcomers wait in the lobby for the next one. */
+  playing = false;
+  private roundTrip = 0;
+  private pingTimer = 0;
 
   private peer: Peer | null = null;
   private hostConn: DataConnection | null = null;
@@ -211,6 +229,10 @@ export class MultiplayerRoom {
               if (msg.name) existing.name = msg.name.trim().slice(0, 14) || existing.name;
               this.broadcastLobbyState();
             }
+          } else if (msg.type === 'ping') {
+            conn.send({ type: 'pong', t: msg.t } satisfies NetMessage);
+          } else if (msg.type.startsWith('race_')) {
+            this.cb.onRaceMessage(msg as RaceMessage, pid);
           } else if (msg.type === 'input') {
             this.remoteInputs.set(pid, msg.input);
           } else if (msg.type === 'upgrade_pick') {
@@ -222,6 +244,7 @@ export class MultiplayerRoom {
           this.clientConns.delete(pid);
           this.remoteInputs.delete(pid);
           this.players = this.players.filter((p) => p.id !== pid);
+          this.cb.onPlayerLeft(pid);
           this.broadcastLobbyState();
         });
       });
@@ -269,6 +292,10 @@ export class MultiplayerRoom {
           window.clearTimeout(timeout);
           this.role = 'client';
           this.roomCode = code;
+          this.roundTrip = 0;
+          this.pingTimer = window.setInterval(() => {
+            if (conn.open) conn.send({ type: 'ping', t: performance.now() } satisfies NetMessage);
+          }, 1000);
           conn.send({ type: 'join', name: safeName, carType, paint } satisfies NetMessage);
           resolve();
         });
@@ -279,6 +306,8 @@ export class MultiplayerRoom {
           if (msg.type === 'lobby_state') {
             this.roomCode = msg.roomCode;
             this.players = msg.players;
+            this.game = msg.game;
+            this.playing = msg.playing;
             if (msg.yourId) this.myId = msg.yourId;
             this.cb.onLobbyUpdate(this.roomCode, [...this.players], this.role, this.myId);
           } else if (msg.type === 'start_match') {
@@ -289,6 +318,11 @@ export class MultiplayerRoom {
             this.cb.onFx(msg.event);
           } else if (msg.type === 'upgrade_offer') {
             this.cb.onUpgradeOffer(msg.options);
+          } else if (msg.type === 'pong') {
+            const rtt = (performance.now() - msg.t) / 1000;
+            this.roundTrip = this.roundTrip === 0 ? rtt : this.roundTrip * 0.7 + rtt * 0.3;
+          } else if (msg.type.startsWith('race_')) {
+            this.cb.onRaceMessage(msg as RaceMessage, 'host');
           } else if (msg.type === 'match_end') {
             this.cb.onMatchEnd();
           }
@@ -349,13 +383,52 @@ export class MultiplayerRoom {
         roomCode: this.roomCode,
         players: this.players,
         yourId: pid === targetNewId ? pid : undefined,
+        game: this.game,
+        playing: this.playing,
       } satisfies NetMessage);
     }
     this.cb.onLobbyUpdate(this.roomCode, [...this.players], this.role, this.myId);
   }
 
+  hostSetGame(game: RoomGame) {
+    this.game = game;
+    if (this.role === 'host') this.broadcastLobbyState();
+  }
+
+  private hostSend(msg: NetMessage) {
+    for (const conn of this.clientConns.values()) {
+      if (conn.open) conn.send(msg);
+    }
+  }
+
+  hostSetPlaying(playing: boolean) {
+    if (this.role !== 'host' || this.playing === playing) return;
+    this.playing = playing;
+    this.broadcastLobbyState();
+  }
+
+  /** The connection a race uses to talk to the other machines. */
+  raceLink(): RaceLink {
+    return {
+      role: this.role === 'host' ? 'host' : 'client',
+      delay: () => this.roundTrip / 2,
+      send: (msg) => {
+        if (this.role === 'host') this.hostSend(msg);
+        else if (this.hostConn?.open) this.hostConn.send(msg);
+      },
+    };
+  }
+
+  hostStartRace(msg: Extract<RaceMessage, { type: 'race_start' }>) {
+    if (this.role !== 'host') return;
+    this.hostSetPlaying(true);
+    this.hostSend(msg);
+    this.cb.onRaceMessage(msg, this.myId);
+  }
+
   hostStartMatch(roster: RosterEntry[]) {
     if (this.role !== 'host') return;
+    this.hostSetPlaying(true);
     this.remoteInputs.clear();
     const msg: NetMessage = { type: 'start_match', roster };
     for (const conn of this.clientConns.values()) {
@@ -427,6 +500,8 @@ export class MultiplayerRoom {
     }
     this.clientConns.clear();
     this.remoteInputs.clear();
+    window.clearInterval(this.pingTimer);
+    this.playing = false;
     if (this.peer) {
       try {
         this.peer.destroy();

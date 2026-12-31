@@ -143,11 +143,17 @@ export function createAlpineTerrainMaterial(): THREE.ShaderMaterial {
 
         if (detail > 0.01) {
           float e = 0.16 + dist * 0.004;
-          vec3 g = vec3(rockHeight(vWp + vec3(e, 0, 0)), rockHeight(vWp + vec3(0, e, 0)), rockHeight(vWp + vec3(0, 0, e))) - h0;
-          float d0 = drift(vWp.xz);
-          float es = 0.7 + dist * 0.006;
-          vec3 gs = vec3(drift(vWp.xz + vec2(es, 0)) - d0, 0.0, drift(vWp.xz + vec2(0, es)) - d0) * (2.4 / es);
-          vec3 bump = mix((g / e - N * dot(g / e, N)) * 0.62, gs, cover);
+          // Work out only the surface that shows: bare rock or full snow covers most of the screen.
+          vec3 bump = vec3(0.0);
+          if (cover < 0.98) {
+            vec3 g = vec3(rockHeight(vWp + vec3(e, 0, 0)), rockHeight(vWp + vec3(0, e, 0)), rockHeight(vWp + vec3(0, 0, e))) - h0;
+            bump += (g / e - N * dot(g / e, N)) * 0.62 * (1.0 - cover);
+          }
+          if (cover > 0.02) {
+            float d0 = drift(vWp.xz);
+            float es = 0.7 + dist * 0.006;
+            bump += vec3(drift(vWp.xz + vec2(es, 0)) - d0, 0.0, drift(vWp.xz + vec2(0, es)) - d0) * (2.4 / es) * cover;
+          }
           N = normalize(N - bump * detail);
         }
 
@@ -156,11 +162,13 @@ export function createAlpineTerrainMaterial(): THREE.ShaderMaterial {
         rock *= 0.6 + 0.5 * smoothstep(0.35, 1.3, h0);
         float occl = 0.7 + 0.3 * smoothstep(0.3, 1.1, h0);
         vec3 col = rock * duskLight(N, occl);
-        vec3 snow = snowColor(N, vWp, 1.0, dist);
-        // Grit thrown up on the ploughed edge
-        float dirt = (1.0 - smoothstep(0.5, 5.0, vRoad + noise2(vWp.xz * 0.7) * 2.5)) * (0.35 + 0.4 * noise2(vWp.xz * 1.7));
-        snow = mix(snow, snow * vec3(0.66, 0.63, 0.60), dirt);
-        col = mix(col, snow, cover);
+        if (cover > 0.02) {
+          vec3 snow = snowColor(N, vWp, 1.0, dist);
+          // Grit thrown up on the ploughed edge
+          float dirt = (1.0 - smoothstep(0.5, 5.0, vRoad + noise2(vWp.xz * 0.7) * 2.5)) * (0.35 + 0.4 * noise2(vWp.xz * 1.7));
+          snow = mix(snow, snow * vec3(0.66, 0.63, 0.60), dirt);
+          col = mix(col, snow, cover);
+        }
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }
     `,

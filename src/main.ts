@@ -16,12 +16,13 @@ import { WeaponSystem } from './game/weapons';
 import { musicLabel } from './ui/icons';
 import { carColors, recordBattle, selectedPaint, selectPaint } from './game/progress';
 import { SynthAudio } from './audio/synthAudio';
-import { MultiplayerRoom, RosterEntry, NetRole } from './net/multiplayer';
+import { MultiplayerRoom, RosterEntry, NetRole, RoomGame } from './net/multiplayer';
 import { createHUD, HUDController } from './ui/hud';
 import { PlayModeType, renderEndScreen, renderExitedScreen, renderStartMenu } from './ui/menus';
 import { createTouchControls, TouchControlsController } from './ui/touchControls';
+import { RoomSeat } from './race/raceHUD';
 import { createRaceHUD, RaceHUDController, renderRaceEndScreen } from './race/raceHUD';
-import { RaceManager } from './race/raceManager';
+import { buildRoomGrid, RaceManager } from './race/raceManager';
 import { createRaceTouchControls, RaceTouchController } from './race/raceTouchControls';
 import { RaceTrackId } from './race/raceTypes';
 import { SceneEnvironmentMode } from './scene/lighting';
@@ -85,6 +86,10 @@ let lobbyError = '';
 
 const mp = new MultiplayerRoom({
   onLobbyUpdate: () => {
+    if (mp.role === 'client') {
+      playMode = mp.game.mode;
+      selectedTrack = mp.game.track;
+    }
     if (mode === 'menu') {
       renderCurrentStartMenu();
     }
@@ -106,6 +111,20 @@ const mp = new MultiplayerRoom({
   },
   onMatchEnd: () => {
     if (mode === 'playing') endGame();
+    else if (mode === 'racing') endRaceGame();
+    raceManager.link = null;
+  },
+  onRaceMessage: (msg, from) => {
+    if (msg.type === 'race_start') {
+      selectedTrack = msg.track;
+      startRaceGame(() => raceManager.startFromGrid(msg.grid, mp.myId, mp.raceLink()));
+    } else {
+      raceManager.receive(msg, from);
+    }
+  },
+  onPlayerLeft: (id) => {
+    if (raceManager.link) raceManager.playerLeft(id);
+    else if (mode === 'playing') match.playerLeft(id);
   },
   onError: (msg) => {
     lobbyError = msg;
@@ -120,6 +139,26 @@ const mp = new MultiplayerRoom({
   },
 });
 match.setMultiplayer(mp);
+// Tell the others right away when this tab closes, instead of leaving them to time out.
+window.addEventListener('pagehide', () => mp.leaveRoom(true));
+
+const roomSeat = (): RoomSeat => (mp.role === 'solo' ? null : mp.role);
+/** A shared match never stops for one player's menu or a phone held upright. */
+const isFrozen = () => mp.role === 'solo' && (paused || (isTouchDevice() && isPortrait()));
+
+function hostStartRace() {
+  mp.hostStartRace({ type: 'race_start', track: selectedTrack, grid: buildRoomGrid(mp.players) });
+}
+
+/** Leave the finished match but keep everyone together. */
+function backToLobby() {
+  if (mp.role === 'host') {
+    mp.hostBroadcastMatchEnd();
+    mp.hostSetPlaying(false);
+  }
+  mpModalOpen = mp.role !== 'solo';
+  showMenu();
+}
 
 // Sync mobile/portrait classes, PWA install hook & wire rotate overlay button
 initPWAInstall();
@@ -179,7 +218,7 @@ function setPausedState(nextPaused: boolean) {
     mouseDown = false;
     audio.stopDriving();
   }
-  audio.setPaused(paused);
+  if (mp.role === 'solo') audio.setPaused(paused);
 }
 
 // Browsers only allow sound after the first tap or key press.
@@ -239,6 +278,7 @@ function renderCurrentStartMenu() {
       role: mp.role,
       myId: mp.myId,
       lobbyPlayers: mp.players,
+      roomPlaying: mp.playing,
       lobbyStatus,
       lobbyError,
     },
@@ -305,6 +345,7 @@ function renderCurrentStartMenu() {
         lobbyError = '';
         lobbyStatus = 'Đang khởi tạo phòng WebRTC...';
         renderCurrentStartMenu();
+        mp.game = { mode: playMode, track: selectedTrack };
         try {
           await mp.createRoom(playerName || 'HOST-01', selectedCar, selectedPaint(selectedCar).id);
           lobbyStatus = '';
@@ -347,8 +388,18 @@ function renderCurrentStartMenu() {
       },
       onHostStartMatch: () => {
         if (mp.role !== 'host') return;
+        if (playMode === 'race') {
+          hostStartRace();
+          return;
+        }
         const roster = match.buildMultiplayerRoster(mp.players);
         mp.hostStartMatch(roster);
+      },
+      onSetRoomGame: (game: RoomGame) => {
+        playMode = game.mode;
+        selectedTrack = game.track;
+        if (previewRig) previewRig.turretGroup.visible = playMode === 'battle';
+        mp.hostSetGame(game);
       },
       onToggleMute: () => audio.toggleMute(),
       isMuted: () => audio.isMuted(),
@@ -388,7 +439,8 @@ function showMenu() {
   renderCurrentStartMenu();
 }
 
-function startRaceGame() {
+function startRaceGame(start = () => raceManager.startRace(selectedCar, playerName || 'TAY ĐUA 01')) {
+  mpModalOpen = false;
   audio.unlock();
   paused = false;
   const touch = isTouchDevice();
@@ -424,8 +476,11 @@ function startRaceGame() {
     onToggleMute: () => audio.toggleMute(),
     onToggleFullscreen: toggleFullscreen,
     onTogglePause: () => setPausedState(!paused),
-    onRestart: () => startRaceGame(),
-    onBackToMenu: () => showMenu(),
+    onRestart: () => (mp.role === 'host' ? hostStartRace() : startRaceGame()),
+    onBackToMenu: () => {
+      mp.leaveRoom(true);
+      showMenu();
+    },
     onExitGame: () => exitGame(),
     onToggleQuality: () => {
       const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
@@ -434,13 +489,16 @@ function startRaceGame() {
     },
     initialQuality: gfx.getQuality(),
     isTouch: touch,
+    room: roomSeat(),
   });
 
   if (touch) {
     raceTouchControls = createRaceTouchControls(uiRoot);
   }
-  raceManager.startRace(selectedCar, playerName || 'TAY ĐUA 01');
+  start();
 }
+
+let raceResults: { refresh: () => void } | null = null;
 
 function endRaceGame() {
   mode = 'ended';
@@ -449,13 +507,14 @@ function endRaceGame() {
     raceTouchControls.destroy();
     raceTouchControls = null;
   }
-  renderRaceEndScreen(
+  raceResults = renderRaceEndScreen(
     uiRoot,
     raceManager.cars,
     selectedTrack,
     raceManager.result,
-    () => startRaceGame(),
-    () => showMenu()
+    roomSeat(),
+    () => (mp.role === 'host' ? hostStartRace() : startRaceGame()),
+    backToLobby
   );
 }
 
@@ -552,22 +611,12 @@ function endGame() {
     uiRoot,
     match.cars,
     unlocked,
+    roomSeat(),
     () => {
-      if (mp.role === 'host') {
-        const roster = match.buildMultiplayerRoster(mp.players);
-        mp.hostStartMatch(roster);
-      } else if (mp.role === 'client') {
-        mpModalOpen = true;
-        showMenu();
-      } else {
-        startSoloGame();
-      }
+      if (mp.role === 'host') mp.hostStartMatch(match.buildMultiplayerRoster(mp.players));
+      else startSoloGame();
     },
-    () => {
-      mp.leaveRoom(true);
-      mpModalOpen = false;
-      showMenu();
-    }
+    backToLobby
   );
 }
 
@@ -649,7 +698,7 @@ function animate(now: number) {
     gfx.updateShadowTarget(0, 0);
   } else if (mode === 'playing' && hud) {
     // Pause match simulation while paused or while phone is in portrait orientation
-    if (paused || (isTouchDevice() && isPortrait())) {
+    if (isFrozen()) {
       gfx.renderFrame();
       return;
     }
@@ -721,7 +770,7 @@ function animate(now: number) {
     }
     gfx.updateShadowTarget(camLook.x, camLook.z);
   } else if (mode === 'racing' && raceHud) {
-    if (paused || (isTouchDevice() && isPortrait())) {
+    if (isFrozen()) {
       gfx.renderFrame();
       return;
     }
@@ -761,6 +810,11 @@ function animate(now: number) {
       );
     }
 
+    gfx.updateShadowTarget(raceManager.player.x, raceManager.player.z);
+  } else if (mode === 'ended' && raceManager.link && raceHud) {
+    // Others in the room are still racing: keep the world and the standings alive behind the results.
+    raceManager.update(dt, raceHud, gfx.camera, () => {});
+    raceResults?.refresh();
     gfx.updateShadowTarget(raceManager.player.x, raceManager.player.z);
   } else if (mode === 'ended') {
     menuElapsed += dt;

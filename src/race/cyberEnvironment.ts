@@ -147,7 +147,7 @@ export function createNeonCanyonEnvironment(track: RaceTrackSpline): RaceEnviron
   // 1. Sky
   const skyMat = createNightSkyMaterial();
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1600, 32, 20), skyMat);
-  skyDome.renderOrder = -10;
+  skyDome.renderOrder = 10; // after the solid scenery, so only visible sky is shaded
   group.add(skyDome);
 
   // 2. Lake

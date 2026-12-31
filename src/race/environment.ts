@@ -285,7 +285,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
   // 1. Sky
   const skyMat = createDuskSkyMaterial();
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1600, 32, 20), skyMat);
-  skyDome.renderOrder = -10;
+  skyDome.renderOrder = 10; // after the solid scenery, so only visible sky is shaded
   group.add(skyDome);
 
   // 2. Terrain

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RACE_CONFIG } from './raceConstants';
 import { RaceTrackSpline } from './trackSpline';
-import { RaceCarEntity } from './raceTypes';
+import { advanceMotion } from './raceNet';
+import { RaceCarEntity, TrackSample } from './raceTypes';
 
 export interface RacePhysicsCallbacks {
   onDriftSparks: (car: RaceCarEntity, tier: 1 | 2 | 3) => void;
@@ -10,6 +11,8 @@ export interface RacePhysicsCallbacks {
   onJumpRamp: (car: RaceCarEntity) => void;
   onWallScrape: (car: RaceCarEntity, x: number, y: number, z: number, impact: number) => void;
   onCarBump: (a: RaceCarEntity, b: RaceCarEntity, x: number, y: number, z: number) => void;
+  /** A star or shield car touched this one. */
+  onRam: (victim: RaceCarEntity) => void;
   onLapComplete: (car: RaceCarEntity, newLap: number) => void;
   onFinishRace: (car: RaceCarEntity) => void;
 }
@@ -18,6 +21,69 @@ function wrapAngle(a: number): number {
   let res = ((a + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (res < -Math.PI) res += Math.PI * 2;
   return res;
+}
+
+/** Suspension lean, attitude over the road and wheels: everything the player sees of the car's motion. */
+function poseCar(car: RaceCarEntity, sample: TrackSample, surfaceY: number, prevSpeed: number, dt: number, elapsed: number) {
+  const longAccel = (car.speed - prevSpeed) / Math.max(0.008, dt);
+  const targetSuspPitch = car.airborne ? 0 : THREE.MathUtils.clamp(-longAccel * 0.0024, -0.085, 0.085);
+  const lateralG = car.yawVel * Math.min(car.speed, 65) * 0.0026;
+  const targetSuspRoll = car.airborne ? 0 : THREE.MathUtils.clamp(-lateralG - car.lateralVel * 0.007, -0.18, 0.18);
+
+  car.suspPitch = THREE.MathUtils.lerp(car.suspPitch, targetSuspPitch, dt * 8.5);
+  car.suspRoll = THREE.MathUtils.lerp(car.suspRoll, targetSuspRoll, dt * 8.0);
+
+  // Airborne pitch smoothly follows true parabolic flight trajectory atan2(vy, speed)!
+  const roadPitch = car.airborne
+    ? THREE.MathUtils.clamp(-Math.atan2(car.vy, Math.max(18, Math.abs(car.speed))) * 0.85, -0.32, 0.24)
+    : -Math.asin(THREE.MathUtils.clamp(sample.tangent.y, -0.5, 0.5));
+  const roadRoll = car.airborne ? 0 : sample.bankAngle * 0.85;
+
+  car.pitch = THREE.MathUtils.lerp(car.pitch, roadPitch + car.suspPitch, dt * (car.airborne ? 5.5 : 10));
+  car.roll = THREE.MathUtils.lerp(car.roll, roadRoll + car.suspRoll, dt * 9);
+
+  const slipVisualYaw = THREE.MathUtils.clamp(-car.lateralVel * 0.014, -0.22, 0.22);
+  car.rig.root.position.set(car.x, car.y + Math.max(-0.22, car.hopOffset), car.z);
+  car.rig.bodyGroup.rotation.order = 'YXZ';
+  car.rig.bodyGroup.rotation.set(car.pitch, car.yaw + slipVisualYaw + car.spinAngle, car.roll);
+  car.rig.updateVisuals(
+    dt,
+    elapsed,
+    Math.abs(car.speed),
+    car.steerVisual,
+    car.boostTimer > 0 || car.starTimer > 0,
+    car.airborne ? Math.max(0, car.y - surfaceY) : Math.max(0, car.hopOffset)
+  );
+}
+
+/** Carry a car owned by another machine along its last known motion and ease out the error. */
+function stepRemoteCar(car: RaceCarEntity, track: RaceTrackSpline, dt: number, elapsed: number) {
+  const net = car.net!;
+  net.age += dt;
+  // Without news for half a second, hold still rather than drive through the scenery.
+  if (net.age < 0.5) {
+    advanceMotion(net, dt);
+    car.x += net.vx * dt;
+    car.z += net.vz * dt;
+  }
+  const jump = Math.hypot(net.x - car.x, net.z - car.z) > 16;
+  const ease = jump ? 1 : 1 - Math.exp(-9 * dt);
+  car.x += (net.x - car.x) * ease;
+  car.z += (net.z - car.z) * ease;
+  car.yaw = wrapAngle(car.yaw + wrapAngle(net.yaw - car.yaw) * (jump ? 1 : 1 - Math.exp(-12 * dt)));
+  car.vx = net.vx;
+  car.vz = net.vz;
+
+  const proj = track.project(car.x, car.z, jump ? undefined : car.splineIdx);
+  car.splineIdx = proj.sample.index;
+  car.splineT = proj.t;
+  car.lateralOffset = proj.lateralOffset;
+  const targetY = car.airborne ? net.y : proj.surfaceY;
+  car.y = THREE.MathUtils.lerp(car.y, targetY, jump ? 1 : Math.min(1, dt * 14));
+
+  car.steerVisual = THREE.MathUtils.lerp(car.steerVisual, -car.steerAngle, dt * 11);
+  car.spinAngle = car.spinTimer > 0 ? car.spinAngle + dt * 12.5 : THREE.MathUtils.lerp(car.spinAngle, 0, dt * 10);
+  poseCar(car, proj.sample, proj.surfaceY, car.speed, dt, elapsed);
 }
 
 /**
@@ -60,6 +126,11 @@ export function stepRacePhysics(
       car.rig.root.position.set(car.x, car.y, car.z);
       car.rig.bodyGroup.rotation.set(car.pitch, car.yaw, car.roll);
       car.rig.updateVisuals(dt, elapsed, car.input.throttle * 8, car.input.steer, false, 0);
+      continue;
+    }
+
+    if (car.net) {
+      stepRemoteCar(car, track, dt, elapsed);
       continue;
     }
 
@@ -376,41 +447,7 @@ export function stepRacePhysics(
     }
 
     // 10. Dynamic Suspension Pitch/Roll & Parabolic Airborne Attitude
-    const longAccel = (car.speed - prevSpeed) / Math.max(0.008, dt);
-    const targetSuspPitch = car.airborne
-      ? 0
-      : THREE.MathUtils.clamp(-longAccel * 0.0024, -0.085, 0.085);
-    const lateralG = car.yawVel * Math.min(car.speed, 65) * 0.0026;
-    const targetSuspRoll = car.airborne
-      ? 0
-      : THREE.MathUtils.clamp(-lateralG - car.lateralVel * 0.007, -0.18, 0.18);
-
-    car.suspPitch = THREE.MathUtils.lerp(car.suspPitch, targetSuspPitch, dt * 8.5);
-    car.suspRoll = THREE.MathUtils.lerp(car.suspRoll, targetSuspRoll, dt * 8.0);
-
-    // Airborne pitch smoothly follows true parabolic flight trajectory atan2(vy, speed)!
-    const roadPitch = car.airborne
-      ? THREE.MathUtils.clamp(-Math.atan2(car.vy, Math.max(18, Math.abs(car.speed))) * 0.85, -0.32, 0.24)
-      : -Math.asin(THREE.MathUtils.clamp(sample.tangent.y, -0.5, 0.5));
-    const roadRoll = car.airborne ? 0 : sample.bankAngle * 0.85;
-
-    car.pitch = THREE.MathUtils.lerp(car.pitch, roadPitch + car.suspPitch, dt * (car.airborne ? 5.5 : 10));
-    car.roll = THREE.MathUtils.lerp(car.roll, roadRoll + car.suspRoll, dt * 9);
-
-    const slipVisualYaw = THREE.MathUtils.clamp(-car.lateralVel * 0.014, -0.22, 0.22);
-    const visualYaw = car.yaw + slipVisualYaw + car.spinAngle;
-    car.rig.root.position.set(car.x, car.y + Math.max(-0.22, car.hopOffset), car.z);
-    car.rig.bodyGroup.rotation.order = 'YXZ';
-    car.rig.bodyGroup.rotation.set(car.pitch, visualYaw, car.roll);
-
-    car.rig.updateVisuals(
-      dt,
-      elapsed,
-      Math.abs(car.speed),
-      car.steerVisual,
-      isBoosted || isStar,
-      car.airborne ? Math.max(0, car.y - surfaceY) : Math.max(0, car.hopOffset)
-    );
+    poseCar(car, sample, surfaceY, prevSpeed, dt, elapsed);
   }
 
   // 11. Car-to-Car Collisions
@@ -435,36 +472,24 @@ export function stepRacePhysics(
         const wb = b.raceSpec.weight * (b.starTimer > 0 ? 2.5 : 1);
         const totalW = wa + wb;
 
-        a.x -= nx * overlap * (wb / totalW);
-        a.z -= nz * overlap * (wb / totalW);
-        b.x += nx * overlap * (wa / totalW);
-        b.z += nz * overlap * (wa / totalW);
-
-        a.vx -= nx * 10 * (wb / totalW);
-        a.vz -= nz * 10 * (wb / totalW);
-        b.vx += nx * 10 * (wa / totalW);
-        b.vz += nz * 10 * (wa / totalW);
-
-        if ((a.starTimer > 0 || a.shieldTimer > 0) && b.starTimer <= 0 && b.invulnTimer <= 0) {
-          if (b.shieldTimer > 0) {
-            b.shieldTimer = 0;
-            b.invulnTimer = 1.0;
-          } else {
-            b.spinTimer = 1.15;
-            b.invulnTimer = 1.5;
-            b.hitFlashTimer = 0.25;
-          }
+        // Each machine moves only the cars it simulates; the other half of the shove happens over there.
+        if (!a.net) {
+          a.x -= nx * overlap * (wb / totalW);
+          a.z -= nz * overlap * (wb / totalW);
+          a.vx -= nx * 10 * (wb / totalW);
+          a.vz -= nz * 10 * (wb / totalW);
         }
-        if ((b.starTimer > 0 || b.shieldTimer > 0) && a.starTimer <= 0 && a.invulnTimer <= 0) {
-          if (a.shieldTimer > 0) {
-            a.shieldTimer = 0;
-            a.invulnTimer = 1.0;
-          } else {
-            a.spinTimer = 1.15;
-            a.invulnTimer = 1.5;
-            a.hitFlashTimer = 0.25;
-          }
+        if (!b.net) {
+          b.x += nx * overlap * (wa / totalW);
+          b.z += nz * overlap * (wa / totalW);
+          b.vx += nx * 10 * (wa / totalW);
+          b.vz += nz * 10 * (wa / totalW);
         }
+
+        const aCharged = a.starTimer > 0 || a.shieldTimer > 0;
+        const bCharged = b.starTimer > 0 || b.shieldTimer > 0;
+        if (aCharged && b.starTimer <= 0 && b.invulnTimer <= 0) cb.onRam(b);
+        if (bCharged && a.starTimer <= 0 && a.invulnTimer <= 0) cb.onRam(a);
 
         cb.onCarBump(a, b, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5 + 1.0, (a.z + b.z) * 0.5);
       }

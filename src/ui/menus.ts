@@ -5,6 +5,8 @@ import { RACE_CAR_SPECS, RACE_CONFIG, RACE_TRACKS } from '../race/raceConstants'
 import { RaceTrackId } from '../race/raceTypes';
 import { escapeHtml, icon, musicButton, muteLabel, qualityLabel } from './icons';
 import { bindTouchSettings, touchSettingButtons, touchSettings } from './touchSettings';
+import { carColors, carLock } from '../game/progress';
+import { bindPaintRow, paintRowHtml, trackRecordHtml, unlockedHtml } from './garage';
 import { trackMapSvg } from './trackMap';
 import { isTouchDevice } from '../utils/mobile';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
@@ -30,6 +32,7 @@ export interface StartMenuCallbacks {
   onSelectPlayMode: (mode: PlayModeType) => void;
   onSelectTrack: (id: RaceTrackId) => void;
   onSelectCar: (id: CarTypeId) => void;
+  onSelectPaint: (id: string) => void;
   onChangeName: (name: string) => void;
   onStartSolo: () => void;
   onStartRace: () => void;
@@ -67,6 +70,7 @@ export function renderStartMenu(
   const isRace = playMode === 'race';
   const carIds: CarTypeId[] = ['buggy', 'tank', 'monster', 'rc'];
   const spec = CAR_SPECS[selectedCar];
+  const selectedLock = isRace ? carLock(selectedCar) : null;
   const touch = isTouchDevice();
   const showInstallBtn = !isStandalonePWA();
   const muted = cb.isMuted();
@@ -244,15 +248,18 @@ export function renderStartMenu(
       </div>
 
       <div class="menu-bottom">
+        <div class="garage">
+        ${paintRowHtml(selectedCar)}
         <div class="car-cards pointer-auto">
           ${carIds
             .map((id) => {
               const c = CAR_SPECS[id];
               const rc = RACE_CAR_SPECS[id];
+              const lock = isRace ? carLock(id) : null;
               return `
-                <div class="car-card ${id === selectedCar ? 'selected' : ''}" data-car="${id}" style="--car:${c.defaultColor}">
-                  <div class="car-card-title">${c.name}</div>
-                  <div class="car-card-sub">${c.subtitle.replace(' • ', ', ').toLowerCase().replace(/^./, (m) => m.toUpperCase())}</div>
+                <div class="car-card ${id === selectedCar ? 'selected' : ''} ${lock ? 'locked' : ''}" data-car="${id}" style="--car:${carColors(id).color}">
+                  <div class="car-card-title">${lock ? icon('lock') : ''}${c.name}</div>
+                  <div class="car-card-sub">${lock ? lock : c.subtitle.replace(' • ', ', ').toLowerCase().replace(/^./, (m) => m.toUpperCase())}</div>
                   ${
                     isRace
                       ? `
@@ -273,6 +280,7 @@ export function renderStartMenu(
             })
             .join('')}
         </div>
+        </div>
 
         <div class="play-cta-box pointer-auto">
           ${
@@ -285,6 +293,7 @@ export function renderStartMenu(
                         ${trackMapSvg(id)}
                         <div class="track-mini-title">${RACE_TRACKS[id].name}</div>
                         <div class="track-mini-meta">${RACE_TRACKS[id].subtitle}</div>
+                        <div class="track-mini-record">${trackRecordHtml(id)}</div>
                       </button>
                     `
                   ).join('')}
@@ -301,7 +310,9 @@ export function renderStartMenu(
           <div class="mode-cta-row">
             ${
               isRace
-                ? `<button id="btn-play-race" class="btn play-btn">Bắt đầu đua</button>`
+                ? selectedLock
+                  ? `<button class="btn play-btn" disabled>${icon('lock')}${selectedLock}</button>`
+                  : `<button id="btn-play-race" class="btn play-btn">Bắt đầu đua</button>`
                 : `
                   <button id="btn-play-solo" class="btn play-btn">Chơi đơn</button>
                   <button id="btn-open-mp" class="btn mp-btn">${icon('users')}Chơi cùng bạn</button>
@@ -333,6 +344,8 @@ export function renderStartMenu(
       cb.onSelectCar(id);
     });
   });
+
+  bindPaintRow(root, cb.onSelectPaint);
 
   const headerNameInput = root.querySelector('#header-name-input') as HTMLInputElement | null;
   const mpNameInput = root.querySelector('#mp-name-input') as HTMLInputElement | null;
@@ -440,6 +453,7 @@ export function renderStartMenu(
 export function renderEndScreen(
   root: HTMLElement,
   cars: CarEntity[],
+  unlocked: string[],
   onPlayAgain: () => void,
   onBackToMenu: () => void
 ) {
@@ -451,6 +465,7 @@ export function renderEndScreen(
       <div class="panel end-card">
         <div class="game-title end-headline">${winner.isPlayer ? 'Chiến thắng!' : `${escapeHtml(winner.name)} vô địch`}</div>
         <div class="pause-sub">Kết thúc trận đấu</div>
+        ${unlockedHtml(unlocked)}
 
         <table class="leaderboard-table">
           <thead>

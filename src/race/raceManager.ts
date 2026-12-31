@@ -9,7 +9,8 @@ import { createAlpineEnvironment } from './alpineEnvironment';
 import { createNeonCanyonEnvironment } from './cyberEnvironment';
 import { disposeGroupResources } from './disposeGroup';
 import { createSunsetBayEnvironment, RaceEnvironmentVisuals } from './environment';
-import { RaceHUDController } from './raceHUD';
+import { carColors, recordLap, recordRace } from '../game/progress';
+import { formatRaceTime, RaceHUDController, RaceResult } from './raceHUD';
 import { RaceItemSystem } from './raceItems';
 import { stepRacePhysics } from './racePhysics';
 import { createRaceTrackVisuals, RaceTrackVisuals } from './trackMesh';
@@ -97,12 +98,31 @@ export class RaceManager {
     this.worldGroup.visible = visible;
   }
 
+  /** Fastest lap and rewards of the local player in this race. */
+  result: RaceResult = { bestLap: null, lapRecord: false, unlocked: [] };
+  private lapStart = 0;
+
+  private finishPlayerLap(hud: RaceHUDController): string {
+    const lap = this.raceElapsed - this.lapStart;
+    this.lapStart = this.raceElapsed;
+    if (this.result.bestLap === null || lap < this.result.bestLap) this.result.bestLap = lap;
+    const { best, unlocked } = recordLap(this.currentTrackId, lap);
+    if (best) {
+      this.result.lapRecord = true;
+      this.result.unlocked.push(...unlocked);
+      hud.showBest();
+    }
+    return `${formatRaceTime(lap)}${best ? ', kỷ lục mới' : ''}`;
+  }
+
   startRace(playerCarType: CarTypeId, playerName: string) {
     this.cleanupCars();
     this.itemSystem.reset();
     this.worldGroup.visible = true;
 
     this.raceElapsed = 0;
+    this.lapStart = 0;
+    this.result = { bestLap: null, lapRecord: false, unlocked: [] };
     this.countdownTimer = RACE_CONFIG.COUNTDOWN_SECONDS;
     this.raceStarted = false;
     this.raceFinished = false;
@@ -141,14 +161,14 @@ export class RaceManager {
       });
     }
 
-    const pSpec = CAR_SPECS[playerCarType];
+    const paint = carColors(playerCarType);
     roster.splice(5, 0, {
       id: 'race_player',
       name: playerName || 'TAY ĐUA 01',
       isPlayer: true,
       carType: playerCarType,
-      color: pSpec.defaultColor,
-      accent: pSpec.accentColor,
+      color: paint.color,
+      accent: paint.accent,
       numberStr: '01',
     });
 
@@ -373,10 +393,11 @@ export class RaceManager {
       onLapComplete: (car, newLap) => {
         if (car.isPlayer) {
           const isFinal = newLap === RACE_CONFIG.TOTAL_LAPS;
+          const lapText = this.finishPlayerLap(hud);
           this.audio.playLapFanfare(isFinal);
           if (isFinal) this.audio.setMusicIntense(true);
           hud.showBanner(
-            isFinal ? 'Vòng cuối cùng!' : `Vòng ${newLap} / ${RACE_CONFIG.TOTAL_LAPS}`,
+            isFinal ? `Vòng cuối! ${lapText}` : `Xong vòng ${newLap - 1}: ${lapText}`,
             isFinal ? '#ff8a78' : '#ffd489',
             2.4
           );
@@ -386,6 +407,7 @@ export class RaceManager {
         if (car.isPlayer && !this.raceFinished) {
           this.raceFinished = true;
           this.finishDelayTimer = 2.6;
+          this.finishPlayerLap(hud);
           this.audio.playVictoryFanfare();
           hud.showBanner(
             car.rank === 1 ? 'Về nhất!' : `Về đích, hạng ${car.rank}`,
@@ -475,6 +497,9 @@ export class RaceManager {
       this.finishDelayTimer -= dt;
       if (this.finishDelayTimer <= 0) {
         this.audio.stopDriving();
+        const { unlocked } = recordRace(this.currentTrackId, this.player.rank, this.player.finishTime);
+        this.result.unlocked.push(...unlocked);
+        if (this.result.unlocked.length) this.audio.playUnlock();
         onFinishCallback();
         return;
       }

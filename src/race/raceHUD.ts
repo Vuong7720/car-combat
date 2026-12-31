@@ -3,6 +3,8 @@ import { RaceTrackSpline } from './trackSpline';
 import { RaceCarEntity, RaceTrackId } from './raceTypes';
 import { escapeHtml, icon, musicButton, qualityLabel } from '../ui/icons';
 import { audioPrefs } from '../audio/prefs';
+import { MEDAL_NAMES, medalFor, nextMedal, trackRecord } from '../game/progress';
+import { medalTag, unlockedHtml } from '../ui/garage';
 import { bindTouchSettings, touchSettingButtons } from '../ui/touchSettings';
 
 export interface RaceHUDController {
@@ -14,10 +16,11 @@ export interface RaceHUDController {
   ) => void;
   showBanner: (text: string, color?: string, duration?: number) => void;
   setPaused: (paused: boolean) => void;
+  showBest: () => void;
   destroy: () => void;
 }
 
-function formatRaceTime(sec: number): string {
+export function formatRaceTime(sec: number): string {
   const s = Math.max(0, sec);
   const mins = Math.floor(s / 60);
   const rem = s % 60;
@@ -57,6 +60,7 @@ export function createRaceHUD(
         <div class="race-lap-card">
           <div id="race-lap-val" class="race-lap-val">Vòng 1/${RACE_CONFIG.TOTAL_LAPS}</div>
           <div id="race-timer-val" class="race-timer-val">00:00.00</div>
+          <div id="race-best-val" class="race-best"></div>
           <div id="race-fps-val" class="race-fps">60 FPS</div>
         </div>
       </div>
@@ -360,6 +364,13 @@ export function createRaceHUD(
     pauseOverlay.style.display = paused ? 'flex' : 'none';
   };
 
+  const bestEl = root.querySelector('#race-best-val') as HTMLElement;
+  const showBest = () => {
+    const lap = trackRecord(track.trackId).lap;
+    bestEl.textContent = lap === null ? '' : `Kỷ lục ${formatRaceTime(lap)}`;
+  };
+  showBest();
+
   const destroy = () => {
     window.clearTimeout(bannerTimeout);
     root.innerHTML = '';
@@ -369,14 +380,34 @@ export function createRaceHUD(
     update,
     showBanner,
     setPaused,
+    showBest,
     destroy,
   };
+}
+
+export interface RaceResult {
+  bestLap: number | null;
+  lapRecord: boolean;
+  unlocked: string[];
+}
+
+function resultHtml(trackId: RaceTrackId, result: RaceResult): string {
+  if (result.bestLap === null) return '';
+  const next = nextMedal(trackId);
+  return `
+    <div class="end-result">
+      <span>Vòng nhanh nhất <b>${formatRaceTime(result.bestLap)}</b></span>
+      ${medalTag(medalFor(trackId, result.bestLap))}
+      ${result.lapRecord ? '<span class="end-record">Kỷ lục mới</span>' : ''}
+      ${next ? `<span class="dim">Huy chương ${MEDAL_NAMES[next.medal]}: dưới ${formatRaceTime(next.lap)}</span>` : ''}
+    </div>`;
 }
 
 export function renderRaceEndScreen(
   root: HTMLElement,
   cars: RaceCarEntity[],
   trackId: RaceTrackId,
+  result: RaceResult,
   onPlayAgain: () => void,
   onBackToMenu: () => void
 ) {
@@ -392,6 +423,8 @@ export function renderRaceEndScreen(
       <div class="panel end-card">
         <div class="game-title end-headline">${headline}</div>
         <div class="pause-sub">${trackMeta.name}, ${RACE_CONFIG.TOTAL_LAPS} vòng</div>
+        ${resultHtml(trackId, result)}
+        ${unlockedHtml(result.unlocked)}
 
         <table class="leaderboard-table">
           <thead>

@@ -1,3 +1,4 @@
+import { playerColors, selectedPaint } from './progress';
 import * as THREE from 'three';
 import {
   BOT_PROFILES,
@@ -54,17 +55,6 @@ const SPAWN_POINTS: [number, number][] = [
   [68, -76],
 ];
 
-const HUMAN_PALETTE: [string, string][] = [
-  ['#e61c3d', '#ffbe0b'],
-  ['#00f5d4', '#38bdf8'],
-  ['#f59e0b', '#ffffff'],
-  ['#a855f7', '#f472b6'],
-  ['#10b981', '#ffe066'],
-  ['#3b82f6', '#7dd3fc'],
-  ['#fb7185', '#fef08a'],
-  ['#fb923c', '#ffffff'],
-];
-
 function shortestAngleDiff(from: number, to: number): number {
   let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;
@@ -111,10 +101,7 @@ export class MatchManager {
     for (let i = 0; i < Math.min(lobbyPlayers.length, totalSlots); i++) {
       const lp = lobbyPlayers[i];
       const sp = SPAWN_POINTS[i % SPAWN_POINTS.length];
-      const [c1, c2] =
-        i === 0
-          ? [CAR_SPECS[lp.carType].defaultColor, CAR_SPECS[lp.carType].accentColor]
-          : HUMAN_PALETTE[i % HUMAN_PALETTE.length];
+      const { color: c1, accent: c2 } = playerColors(lp, i);
       roster.push({
         id: lp.id,
         name: lp.name,
@@ -154,7 +141,7 @@ export class MatchManager {
 
   startMatch(playerCarType: CarTypeId, playerName = 'BẠN') {
     const roster = this.buildMultiplayerRoster([
-      { id: 'player', name: playerName, carType: playerCarType, isHost: true },
+      { id: 'player', name: playerName, carType: playerCarType, paint: selectedPaint(playerCarType).id, isHost: true },
     ]);
     this.startMatchFromRoster(roster, 'solo', 'player');
   }

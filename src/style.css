@@ -263,7 +263,7 @@ kbd {
 
 .menu-bottom {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 430px);
+  grid-template-columns: minmax(0, 1fr) minmax(400px, 500px);
   gap: 24px;
   align-items: end;
 }
@@ -349,9 +349,164 @@ kbd {
   gap: 12px;
 }
 
+.garage {
+  min-width: 0;
+}
+
+.paint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 8px;
+  padding: 7px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.paint-label {
+  min-width: 0;
+  font-size: 0.88rem;
+  color: #d5d3ce;
+}
+
+.paint-label b {
+  color: var(--text);
+}
+
+.paint-swatches {
+  display: flex;
+  flex: none;
+  gap: 5px;
+}
+
+.paint-swatch {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  background: linear-gradient(112deg, var(--c) 68%, var(--a) 69%);
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.paint-swatch.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.paint-swatch.locked {
+  filter: saturate(0.45) brightness(0.6);
+}
+
+.paint-swatch .ico {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  color: #fff;
+}
+
+.car-card.locked .car-card-title {
+  color: var(--muted);
+}
+
+.car-card.locked .car-card-sub {
+  white-space: normal;
+  color: var(--accent);
+}
+
+.car-card-title .ico {
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 5px;
+}
+
+.play-btn:disabled {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text);
+  font-size: 1.1rem;
+  cursor: default;
+}
+
+.track-mini-record {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.track-mini-record b {
+  color: var(--text);
+}
+
+.medal {
+  padding: 0 6px;
+  font: italic 700 0.86rem/1.35 var(--display);
+  border-radius: 2px;
+  color: #1a1610;
+}
+
+.medal-gold {
+  background: #e9bd4c;
+}
+
+.medal-silver {
+  background: #c9ced6;
+}
+
+.medal-bronze {
+  background: #c98a57;
+}
+
+.race-best {
+  font-size: 0.78rem;
+  color: #ffd489;
+  font-variant-numeric: tabular-nums;
+}
+
+.end-result,
+.end-unlocked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 8px;
+  font-size: 0.95rem;
+}
+
+.end-result b {
+  font-variant-numeric: tabular-nums;
+}
+
+.end-result .dim {
+  color: var(--muted);
+}
+
+.end-record {
+  font: italic 700 1.05rem var(--display);
+  color: var(--accent);
+}
+
+.end-unlocked span {
+  padding: 4px 10px;
+  background: rgba(255, 178, 56, 0.14);
+  border-left: 3px solid var(--accent);
+}
+
+.end-unlocked .ico {
+  color: var(--accent);
+}
+
 .track-cards-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -391,8 +546,7 @@ kbd {
 
 .track-mini-title {
   margin-top: 6px;
-  font: italic 700 1.22rem/1.1 var(--display);
-  white-space: nowrap;
+  font: italic 700 1.14rem/1.1 var(--display);
 }
 
 .track-mini-meta,
@@ -1599,7 +1753,7 @@ body.is-touch.is-portrait #rotate-overlay {
     padding: 16px 18px;
   }
   .menu-bottom {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+    grid-template-columns: minmax(0, 1fr) minmax(330px, 380px);
     gap: 14px;
   }
   .car-card {
@@ -1647,7 +1801,7 @@ body.is-touch .mode-tab {
 }
 
 body.is-touch .menu-bottom {
-  grid-template-columns: minmax(0, 1fr) minmax(270px, 38%);
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 40%);
   gap: 12px;
 }
 
@@ -1678,7 +1832,38 @@ body.is-touch .track-cards-row {
 }
 
 body.is-touch .track-mini-card {
-  padding: 6px 9px;
+  padding: 6px 7px;
+}
+
+body.is-touch .track-mini-meta {
+  display: none;
+}
+
+body.is-touch .track-mini-record {
+  margin-top: 3px;
+  font-size: 0.74rem;
+}
+
+body.is-touch .paint-row {
+  margin-bottom: 6px;
+  padding: 5px 8px;
+}
+
+body.is-touch .paint-label {
+  font-size: 0.78rem;
+}
+
+body.is-touch .paint-swatches {
+  gap: 4px;
+}
+
+body.is-touch .paint-swatch {
+  width: 27px;
+  height: 30px;
+}
+
+body.is-touch .race-best {
+  font-size: 0.7rem;
 }
 
 body.is-touch .track-map {
@@ -1687,7 +1872,7 @@ body.is-touch .track-map {
 
 body.is-touch .track-mini-title {
   margin-top: 3px;
-  font-size: 1.05rem;
+  font-size: 0.95rem;
 }
 
 body.is-touch .track-note {

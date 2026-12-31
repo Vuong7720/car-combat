@@ -9,6 +9,7 @@ export interface LobbyPlayer {
   id: string;
   name: string;
   carType: CarTypeId;
+  paint: string;
   isHost: boolean;
 }
 
@@ -85,8 +86,8 @@ export type NetFxEvent =
   | { fx: 'sound'; kind: 'bullet' | 'laser' | 'mortar' | 'explosion' | 'saw' | 'boing' | 'crash' | 'levelup' | 'bank' };
 
 type NetMessage =
-  | { type: 'join'; name: string; carType: CarTypeId }
-  | { type: 'car_change'; name: string; carType: CarTypeId }
+  | { type: 'join'; name: string; carType: CarTypeId; paint: string }
+  | { type: 'car_change'; name: string; carType: CarTypeId; paint: string }
   | { type: 'lobby_state'; roomCode: string; players: LobbyPlayer[]; yourId?: string }
   | { type: 'start_match'; roster: RosterEntry[] }
   | { type: 'input'; input: CarInput }
@@ -149,7 +150,7 @@ export class MultiplayerRoom {
     return this.remoteInputs.get(playerId);
   }
 
-  createRoom(playerName: string, carType: CarTypeId): Promise<string> {
+  createRoom(playerName: string, carType: CarTypeId, paint: string): Promise<string> {
     this.leaveRoom(true);
     const code = generateRoomCode();
     const safeName = playerName.trim().slice(0, 14) || 'HOST-01';
@@ -174,7 +175,7 @@ export class MultiplayerRoom {
         this.role = 'host';
         this.roomCode = code;
         this.myId = 'host';
-        this.players = [{ id: 'host', name: safeName, carType, isHost: true }];
+        this.players = [{ id: 'host', name: safeName, carType, paint, isHost: true }];
         this.cb.onLobbyUpdate(this.roomCode, [...this.players], this.role, this.myId);
         resolve(code);
       });
@@ -195,16 +196,18 @@ export class MultiplayerRoom {
             const existing = this.players.find((p) => p.id === pid);
             const cleanName = (msg.name || 'RACER').trim().slice(0, 14) || 'RACER';
             if (!existing) {
-              this.players.push({ id: pid, name: cleanName, carType: msg.carType, isHost: false });
+              this.players.push({ id: pid, name: cleanName, carType: msg.carType, paint: msg.paint, isHost: false });
             } else {
               existing.name = cleanName;
               existing.carType = msg.carType;
+              existing.paint = msg.paint;
             }
             this.broadcastLobbyState(pid);
           } else if (msg.type === 'car_change') {
             const existing = this.players.find((p) => p.id === pid);
             if (existing) {
               existing.carType = msg.carType;
+              existing.paint = msg.paint;
               if (msg.name) existing.name = msg.name.trim().slice(0, 14) || existing.name;
               this.broadcastLobbyState();
             }
@@ -235,7 +238,7 @@ export class MultiplayerRoom {
     });
   }
 
-  joinRoom(rawCode: string, playerName: string, carType: CarTypeId): Promise<void> {
+  joinRoom(rawCode: string, playerName: string, carType: CarTypeId, paint: string): Promise<void> {
     this.leaveRoom(true);
     const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     if (code.length < 4) {
@@ -266,7 +269,7 @@ export class MultiplayerRoom {
           window.clearTimeout(timeout);
           this.role = 'client';
           this.roomCode = code;
-          conn.send({ type: 'join', name: safeName, carType } satisfies NetMessage);
+          conn.send({ type: 'join', name: safeName, carType, paint } satisfies NetMessage);
           resolve();
         });
 
@@ -323,17 +326,18 @@ export class MultiplayerRoom {
     });
   }
 
-  updateLocalCar(name: string, carType: CarTypeId) {
+  updateLocalCar(name: string, carType: CarTypeId, paint: string) {
     const safeName = name.trim().slice(0, 14) || 'RACER';
     if (this.role === 'host') {
       const me = this.players.find((p) => p.id === 'host');
       if (me) {
         me.name = safeName;
         me.carType = carType;
+        me.paint = paint;
         this.broadcastLobbyState();
       }
     } else if (this.role === 'client' && this.hostConn?.open) {
-      this.hostConn.send({ type: 'car_change', name: safeName, carType } satisfies NetMessage);
+      this.hostConn.send({ type: 'car_change', name: safeName, carType, paint } satisfies NetMessage);
     }
   }
 

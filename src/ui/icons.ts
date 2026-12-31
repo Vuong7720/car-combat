@@ -22,6 +22,7 @@ const PATHS = {
   car: '<path d="M3.500 16v-3.500l2-1L8 7.500h7l3.500 4 2 1V16z"/><circle cx="7.500" cy="16.500" r="1.900"/><circle cx="16.500" cy="16.500" r="1.900"/>',
   exit: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9.500"/>',
   clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>',
+  lock: '<path d="M5.5 11h13v9.500h-13zM8 11V8a4 4 0 018 0v3"/>',
   crown: '<path d="M4 18h16M4.500 15L3.500 7l5 3.500L12 5l3.500 5.500 5-3.500-1 8z"/>',
   warning: '<path d="M12 4l9 16H3zM12 10v4.500M12 17.300v.2"/>',
   arrow: '<path d="M4 5l16 7-16 7 4-7z" fill="currentColor" stroke="none"/>',

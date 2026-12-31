@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
-import { CAR_SPECS, CarTypeId } from './config/constants';
+import { CarTypeId } from './config/constants';
 import { buildChibiCar, ChibiCarRig, preloadVehicleModels } from './models/chibiCars';
 import { createArenaProps } from './models/props';
 import { createArena } from './scene/arena';
@@ -14,6 +14,7 @@ import { MatchManager } from './game/matchManager';
 import { PowerupSystem } from './game/powerups';
 import { WeaponSystem } from './game/weapons';
 import { musicLabel } from './ui/icons';
+import { carColors, recordBattle, selectedPaint, selectPaint } from './game/progress';
 import { SynthAudio } from './audio/synthAudio';
 import { MultiplayerRoom, RosterEntry, NetRole } from './net/multiplayer';
 import { createHUD, HUDController } from './ui/hud';
@@ -139,8 +140,8 @@ function setPreviewCar(type: CarTypeId) {
   if (previewRig) {
     gfx.scene.remove(previewRig.root);
   }
-  const spec = CAR_SPECS[type];
-  previewRig = buildChibiCar(type, spec.defaultColor, spec.accentColor, '01');
+  const { color, accent } = carColors(type);
+  previewRig = buildChibiCar(type, color, accent, '01');
   previewRig.turretGroup.visible = playMode === 'battle';
   previewRig.root.position.set(0, 0, 0);
   previewRig.root.scale.setScalar(1.38);
@@ -255,15 +256,21 @@ function renderCurrentStartMenu() {
         selectedCar = id;
         setPreviewCar(id);
         if (mp.role === 'host' || mp.role === 'client') {
-          mp.updateLocalCar(playerName, selectedCar);
+          mp.updateLocalCar(playerName, selectedCar, selectedPaint(selectedCar).id);
         }
+        renderCurrentStartMenu();
+      },
+      onSelectPaint: (id) => {
+        selectPaint(selectedCar, id);
+        setPreviewCar(selectedCar);
+        if (mp.role !== 'solo') mp.updateLocalCar(playerName, selectedCar, id);
         renderCurrentStartMenu();
       },
       onChangeName: (name) => {
         playerName = name.slice(0, 14);
         localStorage.setItem('apex_player_name', playerName);
         if (mp.role === 'host' || mp.role === 'client') {
-          mp.updateLocalCar(playerName, selectedCar);
+          mp.updateLocalCar(playerName, selectedCar, selectedPaint(selectedCar).id);
         }
       },
       onStartSolo: () => {
@@ -299,7 +306,7 @@ function renderCurrentStartMenu() {
         lobbyStatus = 'Đang khởi tạo phòng WebRTC...';
         renderCurrentStartMenu();
         try {
-          await mp.createRoom(playerName || 'HOST-01', selectedCar);
+          await mp.createRoom(playerName || 'HOST-01', selectedCar, selectedPaint(selectedCar).id);
           lobbyStatus = '';
           renderCurrentStartMenu();
         } catch (err) {
@@ -314,7 +321,7 @@ function renderCurrentStartMenu() {
         lobbyStatus = `Đang kết nối vào phòng ${joinCodePrefill}...`;
         renderCurrentStartMenu();
         try {
-          await mp.joinRoom(code, playerName || 'RACER', selectedCar);
+          await mp.joinRoom(code, playerName || 'RACER', selectedCar, selectedPaint(selectedCar).id);
           lobbyStatus = '';
           renderCurrentStartMenu();
         } catch (err) {
@@ -446,6 +453,7 @@ function endRaceGame() {
     uiRoot,
     raceManager.cars,
     selectedTrack,
+    raceManager.result,
     () => startRaceGame(),
     () => showMenu()
   );
@@ -537,9 +545,13 @@ function endGame() {
     touchControls.destroy();
     touchControls = null;
   }
+  const won = !match.cars.some((c) => c.score > match.player.score || (c.score === match.player.score && c.kills > match.player.kills));
+  const unlocked = recordBattle(won, match.player.kills);
+  if (unlocked.length) audio.playUnlock();
   renderEndScreen(
     uiRoot,
     match.cars,
+    unlocked,
     () => {
       if (mp.role === 'host') {
         const roster = match.buildMultiplayerRoster(mp.players);

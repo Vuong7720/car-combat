@@ -1,3 +1,4 @@
+import { Tour } from './race/tour';
 import { disposeGroupResources } from './race/disposeGroup';
 import * as THREE from 'three';
 import './style.css';
@@ -67,8 +68,9 @@ const raceManager = new RaceManager(gfx.scene, particles, audio);
 // Multiplayer Lobby UI state
 const initialUrlRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase().slice(0, 6) || '';
 
-type GameMode = 'menu' | 'playing' | 'racing' | 'ended' | 'exited';
+type GameMode = 'menu' | 'touring' | 'playing' | 'racing' | 'ended' | 'exited';
 let mode: GameMode = 'menu';
+let tour: Tour | null = null;
 let playMode: PlayModeType = initialUrlRoom.length >= 4 ? 'battle' : 'race';
 let selectedTrack: RaceTrackId = 'sunset_bay';
 let selectedCar: CarTypeId = 'buggy';
@@ -234,6 +236,8 @@ document.addEventListener('click', (e) => {
 });
 
 function exitGame() {
+  tour?.destroy();
+  tour = null;
   mode = 'exited';
   paused = false;
   keys.clear();
@@ -325,6 +329,7 @@ function renderCurrentStartMenu() {
         mpModalOpen = false;
         startRaceGame();
       },
+      onStartTour: startTour,
       onOpenMultiplayer: () => {
         mpModalOpen = true;
         lobbyError = '';
@@ -418,6 +423,8 @@ function renderCurrentStartMenu() {
 }
 
 function showMenu() {
+  tour?.destroy();
+  tour = null;
   mode = 'menu';
   paused = false;
   audio.stopDriving();
@@ -499,6 +506,42 @@ function startRaceGame(start = () => raceManager.startRace(selectedCar, playerNa
     raceTouchControls = createRaceTouchControls(uiRoot);
   }
   start();
+}
+
+/** Drive, park and look around: the selected track without rivals or a clock. */
+function startTour() {
+  mp.leaveRoom(true);
+  mpModalOpen = false;
+  audio.unlock();
+  paused = false;
+  if (isTouchDevice()) {
+    if (isStandalonePWA()) lockLandscapeOnly();
+    else requestFullscreenAndLandscape();
+  }
+  if (previewRig) {
+    gfx.scene.remove(previewRig.root);
+    disposeGroupResources(previewRig.root);
+    previewRig = null;
+  }
+  match.cleanup();
+  raceManager.loadTrack(selectedTrack);
+  const world = TRACK_WORLDS[selectedTrack];
+  setWorldVisibility(world);
+  audio.setPaused(false);
+  audio.setCrowd(0);
+  audio.playMusic(selectedTrack);
+  raceManager.startTour(selectedCar, playerName);
+  mode = 'touring';
+  tour = new Tour(uiRoot, raceManager, gfx, {
+    onHour: (time) => {
+      gfx.setEnvironmentMode(world, time);
+      raceManager.setHour(time);
+      particles.setMood(time === 'night' ? 'night' : world === 'race_alpine' ? 'snow' : 'dusk');
+    },
+    onToggleMute: () => audio.toggleMute(),
+    onToggleFullscreen: toggleFullscreen,
+    onExit: showMenu,
+  });
 }
 
 let raceResults: { refresh: () => void } | null = null;
@@ -639,6 +682,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (paused) return;
+  if (mode === 'touring') {
+    if (code === 'Escape') showMenu();
+    else if (!e.repeat) tour?.onKey(code);
+  }
   keys.add(code);
   if (mode === 'playing' && hud) {
     if (code === 'Digit1' || code === 'KeyQ') match.pickPlayerUpgradeByIndex(0, hud);
@@ -815,6 +862,8 @@ function animate(now: number) {
     }
 
     gfx.updateShadowTarget(raceManager.player.x, raceManager.player.z);
+  } else if (mode === 'touring' && tour) {
+    if (!isFrozen()) tour.update(dt, keys);
   } else if (mode === 'ended' && raceManager.link && raceHud) {
     // Others in the room are still racing: keep the world and the standings alive behind the results.
     raceManager.update(dt, raceHud, gfx.camera, () => {});

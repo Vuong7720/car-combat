@@ -37,6 +37,7 @@ export interface StartMenuCallbacks {
   onChangeName: (name: string) => void;
   onStartSolo: () => void;
   onStartRace: () => void;
+  onStartTour: () => void;
   onOpenMultiplayer: () => void;
   onCloseMultiplayer: () => void;
   onCreateRoom: () => void;
@@ -322,7 +323,7 @@ export function renderStartMenu(
                     `
                   ).join('')}
                 </div>
-                <div class="track-note">${RACE_CONFIG.TOTAL_LAPS} vòng, ${RACE_CONFIG.RACER_COUNT} tay đua.</div>
+                <div class="track-note-row"><div class="track-note">${RACE_CONFIG.TOTAL_LAPS} vòng, ${RACE_CONFIG.RACER_COUNT} tay đua.</div><button id="btn-play-tour" class="btn tour-btn">${icon('eye')}Ngắm cảnh</button></div>
               `
               : `
                 <div class="panel weapon-info">
@@ -386,6 +387,7 @@ export function renderStartMenu(
   root.querySelector('#btn-mode-battle')?.addEventListener('click', () => cb.onSelectPlayMode('battle'));
   root.querySelector('#btn-mode-race')?.addEventListener('click', () => cb.onSelectPlayMode('race'));
   root.querySelector('#btn-play-race')?.addEventListener('click', cb.onStartRace);
+  root.querySelector('#btn-play-tour')?.addEventListener('click', cb.onStartTour);
   root.querySelector('#btn-play-solo')?.addEventListener('click', cb.onStartSolo);
   root.querySelector('#btn-open-mp')?.addEventListener('click', cb.onOpenMultiplayer);
   root.querySelector('#btn-close-mp-modal')?.addEventListener('click', cb.onCloseMultiplayer);

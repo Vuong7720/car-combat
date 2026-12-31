@@ -1,19 +1,9 @@
 import * as THREE from 'three';
-import { NOISE_GLSL, NOISE_UNIFORMS } from './noise';
-
-/** Direction towards the winter morning sun. */
-export const ALPINE_SUN_DIR = new THREE.Vector3(-0.62, 0.42, -0.66).normalize();
+import { MOOD_GLSL, SKY_UNIFORMS } from './mood';
 
 /** Same functions as the dusk light model, so the shared prop material can use either. */
 export const ALPINE_COMMON = /* glsl */ `
-  const vec3 SUN_DIR = vec3(${ALPINE_SUN_DIR.x.toFixed(4)}, ${ALPINE_SUN_DIR.y.toFixed(4)}, ${ALPINE_SUN_DIR.z.toFixed(4)});
-  const vec3 SUN_COL = vec3(1.18, 1.07, 0.90);
-  ${NOISE_GLSL}
-
-  vec3 horizonColor(vec3 dir) {
-    float toSun = max(dot(normalize(vec3(dir.x, 0.0, dir.z) + 1e-4), normalize(vec3(SUN_DIR.x, 0.0, SUN_DIR.z))), 0.0);
-    return mix(vec3(0.69, 0.79, 0.90), vec3(0.93, 0.92, 0.90), pow(toSun, 3.0));
-  }
+  ${MOOD_GLSL}
   vec3 applyHaze(vec3 col, vec3 wp) {
     vec3 v = wp - cameraPosition;
     float d = length(v);
@@ -22,14 +12,14 @@ export const ALPINE_COMMON = /* glsl */ `
   }
   vec3 duskLight(vec3 N, float occl) {
     float ndl = smoothstep(-0.1, 0.9, dot(N, SUN_DIR));
-    return SUN_COL * ndl * 0.86 + vec3(0.27, 0.36, 0.53) * (0.72 + 0.28 * N.y) * occl + vec3(0.10, 0.11, 0.14) * max(-N.y + 0.4, 0.0);
+    return SUN_COL * ndl * 0.86 + uAmb * (0.72 + 0.28 * N.y) * occl + vec3(0.10, 0.11, 0.14) * uWhite * max(-N.y + 0.4, 0.0);
   }
   // Packed snow: white in the sun, clearly blue in shade
   vec3 snowColor(vec3 N, vec3 wp, float occl, float dist) {
     vec3 c = vec3(0.90, 0.92, 0.955) * duskLight(N, occl);
     vec2 cell = floor(wp.xz * 9.0);
     float spark = step(0.985, hash21(cell)) * step(0.72, fract(hash21(cell + 7.0) + dot(normalize(cameraPosition - wp), vec3(5.0, 3.0, 4.0))));
-    return c + spark * 0.5 * (1.0 - smoothstep(20.0, 60.0, dist));
+    return c + spark * 0.5 * uWhite * (1.0 - smoothstep(20.0, 60.0, dist));
   }
 `;
 
@@ -49,7 +39,7 @@ const WORLD_VERT = /* glsl */ `
 
 export function createAlpineSkyMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -79,28 +69,28 @@ export function createAlpineSkyMaterial(): THREE.ShaderMaterial {
         vec3 rock = mix(vec3(0.24, 0.28, 0.37), vec3(0.46, 0.45, 0.47), lit);
         float bare = smoothstep(0.50, 0.66, fbmFast(vec2(az * scale * 15.0, dir.y * 42.0)) + depth * 0.10);
         vec3 face = mix(snow, rock, bare * 0.8);
-        return mix(col, mix(face, horizonColor(dir), haze + 0.35 * smoothstep(0.05, 0.0, dir.y)), mask);
+        return mix(col, mix(face * uFar, horizonColor(dir), haze + 0.35 * smoothstep(0.05, 0.0, dir.y)), mask);
       }
 
       void main() {
         vec3 dir = normalize(vDir);
         float h = max(dir.y, 0.0);
         float sd = max(dot(dir, SUN_DIR), 0.0);
-        vec3 col = mix(horizonColor(dir), vec3(0.36, 0.58, 0.85), smoothstep(0.0, 0.32, h));
-        col = mix(col, vec3(0.12, 0.31, 0.63), smoothstep(0.25, 0.95, h));
-        col += vec3(1.0, 0.92, 0.78) * (pow(sd, 14.0) * 0.18 + pow(sd, 120.0) * 0.45);
+        vec3 col = mix(horizonColor(dir), mix(uMid, uMidSun, sd * sd), smoothstep(0.0, 0.32, h));
+        col = mix(col, uZenith, smoothstep(0.25, 0.95, h));
+        col += uHalo * (pow(sd, 14.0) * 0.18 + pow(sd, 120.0) * 0.45);
 
         vec2 q = dir.xz / (h + 0.2);
         float ci = fbm2(q * vec2(1.0, 3.0) + vec2(uTime * 0.004, fbmFast(q * 1.2) * 1.8));
-        col = mix(col, vec3(0.97, 0.98, 1.0), smoothstep(0.48, 0.82, ci) * smoothstep(0.08, 0.35, h) * 0.6);
+        col = mix(col, mix(uCirrusA, uCirrusB, sd), smoothstep(0.48, 0.82, ci) * smoothstep(0.08, 0.35, h) * 0.6);
         vec2 cp = dir.xz / (h + 0.18) * 1.3 + vec2(uTime * 0.006, 9.0);
         float warp = fbmFast(cp * 2.0) * 0.4;
         float base = fbm2(cp + warp);
         float cov = smoothstep(0.56, 0.72, base) * smoothstep(0.05, 0.14, h) * (1.0 - smoothstep(0.4, 0.7, h));
         float lift = clamp((base - fbm2(cp + normalize(SUN_DIR.xz) * 0.15 + warp)) * 4.0 + 0.6, 0.0, 1.0);
-        col = mix(col, mix(vec3(0.66, 0.73, 0.84), vec3(1.0, 0.99, 0.96), lift), cov * 0.9);
+        col = mix(col, mix(mix(uShadeA, uShadeB, sd * sd), mix(uLitA, uLitB, sd), lift), cov * 0.9);
 
-        col = mix(col, vec3(6.0, 5.6, 4.8), smoothstep(0.9993, 0.9996, dot(dir, SUN_DIR)));
+        col = mix(col, uDisc, smoothstep(0.9993, 0.9996, dot(dir, SUN_DIR)));
         col = range(col, dir, 2.6, 21.0, 0.30, 0.34);
         col = range(col, dir, 4.4, 47.0, 0.19, 0.12);
         gl_FragColor = vec4(col, 1.0);
@@ -115,7 +105,7 @@ export function createAlpineSkyMaterial(): THREE.ShaderMaterial {
 export function createAlpineTerrainMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: WORLD_VERT,
     fragmentShader: /* glsl */ `
       varying vec3 vWp;
@@ -179,7 +169,7 @@ export function createAlpineTerrainMaterial(): THREE.ShaderMaterial {
 /** Frozen lake: dark clear ice with cracks, trapped bubbles and wind-blown snow. */
 export function createIceMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS },
+    uniforms: { ...SKY_UNIFORMS },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       void main() {
@@ -206,7 +196,8 @@ export function createIceMaterial(): THREE.ShaderMaterial {
         vec3 R = reflect(-V, N);
         vec3 ice = mix(vec3(0.10, 0.27, 0.36), vec3(0.32, 0.55, 0.64), fbmFast(p * 0.05));
         ice += vec3(0.45, 0.55, 0.60) * (crack(p * 0.055, 0.012) + crack(p * 0.13 + 7.0, 0.018) * 0.6) * fade;
-        vec3 sky = mix(horizonColor(R), vec3(0.30, 0.50, 0.78), smoothstep(0.0, 0.5, abs(R.y)));
+        ice *= uWhite;
+        vec3 sky = mix(horizonColor(R), uSkyUp, smoothstep(0.0, 0.5, abs(R.y)));
         float fres = 0.06 + 0.94 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
         vec3 col = mix(ice, sky, clamp(fres, 0.0, 0.85));
         col += SUN_COL * pow(max(dot(R, SUN_DIR), 0.0), 260.0) * 2.2;
@@ -221,7 +212,7 @@ export function createIceMaterial(): THREE.ShaderMaterial {
 /** Timber chalets. `aRoof`: 1 on snow, 0.5 on the stone base, 0 on wooden walls. */
 export function createChaletMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS },
+    uniforms: { ...SKY_UNIFORMS },
     vertexShader: /* glsl */ `
       attribute float aRoof;
       varying vec3 vWp;
@@ -270,7 +261,7 @@ export function createChaletMaterial(): THREE.ShaderMaterial {
         float pane = band(f.x, 0.30, 0.70, aa.x) * band(f.y, 0.33, 0.71, aa.y) * (1.0 - band(f.x, 0.485, 0.515, aa.x)) * has * vis;
         wall = mix(wall, vec3(0.80, 0.77, 0.70), frame);
         vec3 col = mix(wall, vec3(0.12, 0.15, 0.20), pane) * duskLight(N, 0.85);
-        col += vec3(1.0, 0.66, 0.30) * pane * step(0.45, hash21(id + vSeed * 53.0)) * 0.85;
+        col += vec3(1.0, 0.66, 0.30) * pane * step(0.45 - 0.25 * uNight, hash21(id + vSeed * 53.0)) * 0.85;
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }
     `,
@@ -282,7 +273,7 @@ export function createSnowfallMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uViewH: { value: 720 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 }, uViewH: { value: 720 } },
     vertexShader: /* glsl */ `
       uniform float uTime, uViewH;
       attribute float aSeed;
@@ -302,9 +293,10 @@ export function createSnowfallMaterial(): THREE.ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       varying float vA;
+      uniform float uWhite;
       void main() {
         float d = length(gl_PointCoord - 0.5);
-        gl_FragColor = vec4(1.0, 1.0, 1.0, vA * smoothstep(0.5, 0.15, d) * 0.85);
+        gl_FragColor = vec4(vec3(sqrt(uWhite)), vA * smoothstep(0.5, 0.15, d) * 0.85);
       }
     `,
   });

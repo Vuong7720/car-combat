@@ -8,6 +8,10 @@ import { RACE_CAR_SPECS, RACE_CONFIG, RACE_ITEMS } from './raceConstants';
 import { createAlpineEnvironment } from './alpineEnvironment';
 import { createNeonCanyonEnvironment } from './cyberEnvironment';
 import { disposeGroupResources } from './disposeGroup';
+import { SKY_MATERIALS } from '../scene/lighting';
+import { moodFor, NATIVE_TIME, SkyKind, TimeOfDay } from './shaders/mood';
+import { createStreetLights } from './streetLights';
+import { createGlowPoints, GlowSpot } from './wonders';
 import { cullPatches } from './sceneryKit';
 import { createSunsetBayEnvironment, RaceEnvironmentVisuals } from './environment';
 import { carColors, playerColors, recordLap, recordRace } from '../game/progress';
@@ -84,6 +88,10 @@ export class RaceManager {
   currentTrackId: RaceTrackId = 'sunset_bay';
   private trackVisuals!: RaceTrackVisuals;
   private envVisuals!: RaceEnvironmentVisuals;
+  private nativeSky!: THREE.Material;
+  private otherSkies: Partial<Record<SkyKind, THREE.ShaderMaterial>> = {};
+  /** Lamps and fireflies for a night on a track that is raced by day. */
+  private nightLights: THREE.Group | null = null;
   /** Scenery patches that are skipped beyond their own distance. */
   private farPatches: THREE.Object3D[] = [];
   private itemSystem!: RaceItemSystem;
@@ -127,7 +135,12 @@ export class RaceManager {
       this.worldGroup.remove(this.envVisuals.group);
       this.worldGroup.remove(this.trackVisuals.group);
       this.worldGroup.remove(this.itemSystem.group);
+      this.setHour(NATIVE_TIME[this.currentTrackId]);
       this.envVisuals.dispose();
+      for (const m of Object.values(this.otherSkies)) m.dispose();
+      this.otherSkies = {};
+      this.nightLights?.traverse((o) => ((o as THREE.Mesh).material as THREE.Material | undefined)?.dispose());
+      this.nightLights = null;
       this.trackVisuals.dispose();
       this.itemSystem.dispose();
       disposeGroupResources(this.envVisuals.group);
@@ -143,6 +156,7 @@ export class RaceManager {
       neon_canyon: createNeonCanyonEnvironment,
       frost_peak: createAlpineEnvironment,
     }[trackId](this.track);
+    this.nativeSky = this.envVisuals.sky.material as THREE.Material;
     this.itemSystem = new RaceItemSystem(this.track);
 
     this.worldGroup.add(this.envVisuals.group);
@@ -190,6 +204,100 @@ export class RaceManager {
     this.startFromGrid(grid, 'race_player', null);
   }
 
+  /** Dresses the track for an hour of the day; the lights themselves belong to the scene graphics. */
+  setHour(time: TimeOfDay) {
+    const mood = moodFor(this.currentTrackId, time);
+    const { sky, dayOnly, nightOnly } = this.envVisuals;
+    sky.material =
+      mood === moodFor(this.currentTrackId, NATIVE_TIME[this.currentTrackId]) ? this.nativeSky : (this.otherSkies[mood.sky] ??= SKY_MATERIALS[mood.sky]());
+    for (const o of dayOnly) o.visible = mood.sky !== 'night';
+    for (const o of nightOnly) o.visible = mood.uLamp > 0.3;
+    if (mood.uNight > 0 && !this.nightLights) this.buildNightLights();
+    if (this.nightLights) this.nightLights.visible = mood.uNight > 0;
+  }
+
+  private buildNightLights() {
+    const lights = createStreetLights(this.track);
+    const spots: GlowSpot[] = lights.glow;
+    if (this.currentTrackId === 'sunset_bay') {
+      const firefly = new THREE.Color(0.75, 0.95, 0.3);
+      for (let i = 0; i < 420; i++) {
+        const s = this.track.samples[Math.floor(Math.random() * this.track.samples.length)];
+        if (s.zone === 'bridge' || s.zone === 'tunnel') continue;
+        const lat = (Math.random() < 0.5 ? -1 : 1) * (s.halfWidth + 4 + Math.random() * 26);
+        const p = s.pos.clone().addScaledVector(s.right, lat);
+        p.y += 1 + Math.random() * 6;
+        spots.push({ p, c: firefly, size: 0.9 + Math.random() * 0.8, blink: 1 });
+      }
+    }
+    const { points } = createGlowPoints(spots);
+    points.renderOrder = 12;
+    this.nightLights = new THREE.Group();
+    this.nightLights.add(lights.pools, points);
+    this.envVisuals.group.add(this.nightLights);
+  }
+
+  /** One car, an empty road and no clock. */
+  startTour(carType: CarTypeId, name: string) {
+    this.startFromGrid([{ id: 'tourist', name, carType, isHuman: true, ...carColors(carType), numberStr: '01' }], 'tourist', null);
+    this.raceStarted = true;
+    this.itemSystem.group.visible = false;
+  }
+
+  updateTour(dt: number) {
+    const p = this.player;
+    this.raceElapsed += dt;
+    this.trackVisuals.update(performance.now() * 0.001);
+    this.particles.update(dt);
+    const nothing = () => {};
+    stepRacePhysics(this.cars, this.track, dt, this.raceElapsed, true, {
+      onDriftSparks: (car, tier) => {
+        const wheel = this.rearWheel(car, Math.random() < 0.5 ? -1 : 1);
+        this.particles.emitSparks(wheel.x, wheel.y + 0.15, wheel.z, 3, DRIFT_COLORS[tier], car.vx * 0.55, car.vz * 0.55, 0.7);
+      },
+      onMiniTurboRelease: () => this.audio.playBoost(),
+      onBoostPad: () => this.audio.playBoost(),
+      onJumpRamp: nothing,
+      onWallScrape: (car, x, y, z) => {
+        this.scrapeTimer = 0.12;
+        if (Math.random() < 0.45) this.particles.emitSparks(x, y, z, 4, '#ffa040', car.vx * 0.6, car.vz * 0.6);
+      },
+      onCarBump: nothing,
+      onRam: nothing,
+      // The drive never ends
+      onLapComplete: (car) => (car.lap = 1),
+      onFinishRace: nothing,
+    });
+    this.updateTyreFx(dt);
+    this.updateDrivingSound(dt);
+    p.itemUseQueued = false;
+  }
+
+  /** Animates the scenery around a camera placed by someone else. */
+  updateScenery(dt: number, camera: THREE.Camera) {
+    const now = performance.now() * 0.001;
+    this.envVisuals.update(dt, now, camera.position);
+    const sky = this.envVisuals.sky.material as THREE.ShaderMaterial;
+    sky.uniforms.uTime.value = now;
+    if (this.nightLights?.visible) {
+      this.nightLights.traverse((o) => {
+        const m = (o as THREE.Points).material as THREE.ShaderMaterial | undefined;
+        if (m?.uniforms?.uTime) m.uniforms.uTime.value = now;
+      });
+    }
+    cullPatches(this.farPatches, camera.position);
+  }
+
+  /** Parks the car at a place on the lap. */
+  placePlayer(t: number) {
+    const s = this.track.getSampleAtT(t);
+    this.player.splineT = t;
+    this.player.splineIdx = s.index;
+    this.resetPlayerToTrack();
+    this.player.airborne = false;
+    this.player.boostTimer = 0;
+  }
+
   startFromGrid(roster: RaceGridEntry[], localId: string, link: RaceLink | null) {
     this.link = link;
     this.finishShown = false;
@@ -201,6 +309,8 @@ export class RaceManager {
     this.lastNews = performance.now();
     this.cleanupCars();
     this.itemSystem.reset();
+    this.itemSystem.group.visible = true;
+    this.setHour(NATIVE_TIME[this.currentTrackId]);
     this.worldGroup.visible = true;
 
     this.raceElapsed = 0;

@@ -6,7 +6,6 @@ import { addGrandstands, RaceEnvironmentVisuals } from './environment';
 import { buildBoulderGeometry, buildTunnelHill, ridged, scatterAlongTrack, valueNoise } from './sceneryKit';
 import {
   ALPINE_COMMON,
-  ALPINE_SUN_DIR,
   createAlpineSkyMaterial,
   createAlpineTerrainMaterial,
   createChaletMaterial,
@@ -303,5 +302,5 @@ export function createAlpineEnvironment(track: RaceTrackSpline): RaceEnvironment
     // Geometries are released by disposeGroupResources() in RaceManager
     for (const m of [...timed, ...wonder.materials, iceMat, chaletMat, stoneMat]) m.dispose();
   };
-  return { group, sunDirection: ALPINE_SUN_DIR.clone(), update, dispose };
+  return { group, sky: sky, dayOnly: [], nightOnly: [], update, dispose };
 }

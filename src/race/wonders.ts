@@ -203,6 +203,7 @@ export function addBayWonders({ group, track, rand, heightAt }: Site, terrainMat
   const base = heightAt(cx, cz);
   const barkMat = createWorldTreeBarkMaterial();
   const leafMat = createDuskPropMaterial(0.02, 0.85);
+  leafMat.uniforms.uGlow.value = 1;
   const wood: THREE.BufferGeometry[] = [];
   const height = 92;
   const top = new THREE.Vector2(-9, 7);

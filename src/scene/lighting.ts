@@ -1,21 +1,27 @@
 import * as THREE from 'three';
 import { createAlpineSkyMaterial } from '../race/shaders/alpineShaders';
 import { createDuskSkyMaterial } from '../race/shaders/duskShaders';
+import { applyMood, Mood, moodFor, NATIVE_TIME, SkyKind, TimeOfDay } from '../race/shaders/mood';
 import { createNightSkyMaterial } from '../race/shaders/nightShaders';
+import { RaceTrackId } from '../race/raceTypes';
 import { createResolutionGovernor } from './resolutionGovernor';
 import { isTouchDevice } from '../utils/mobile';
 
 export type GraphicsQuality = 'high' | 'smooth';
 
-/** Reflection map rendered from the track's own sky, so paint and wet asphalt mirror the right scene. */
-function createSkyReflections(renderer: THREE.WebGLRenderer, mode: 'dusk' | 'night' | 'snow'): THREE.Texture {
-  const night = mode === 'night';
+export const SKY_MATERIALS: Record<SkyKind, () => THREE.ShaderMaterial> = {
+  dusk: createDuskSkyMaterial, night: createNightSkyMaterial, snow: createAlpineSkyMaterial,
+};
+
+/** Reflection map rendered from the active mood's own sky, so paint and wet asphalt mirror the right scene. */
+function createSkyReflections(renderer: THREE.WebGLRenderer, mood: Mood): THREE.Texture {
+  const night = mood.sky === 'night';
   const scene = new THREE.Scene();
-  const skyMat = { dusk: createDuskSkyMaterial, night: createNightSkyMaterial, snow: createAlpineSkyMaterial }[mode]();
+  const skyMat = SKY_MATERIALS[mood.sky]();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), skyMat);
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(48, 24).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: { dusk: '#5a4c42', night: '#0b0d14', snow: '#aab6c6' }[mode] })
+    new THREE.MeshBasicMaterial({ color: mood.ground })
   );
   ground.position.y = -1.5;
   scene.add(sky, ground);
@@ -37,6 +43,10 @@ function createSkyReflections(renderer: THREE.WebGLRenderer, mode: 'dusk' | 'nig
 
 export type SceneEnvironmentMode = 'battle' | 'race_sunset' | 'race_neon' | 'race_alpine';
 
+const TRACK_OF: Record<Exclude<SceneEnvironmentMode, 'battle'>, RaceTrackId> = {
+  race_sunset: 'sunset_bay', race_neon: 'neon_canyon', race_alpine: 'frost_peak',
+};
+
 export interface SceneGraphics {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
@@ -44,7 +54,12 @@ export interface SceneGraphics {
   sunLight: THREE.DirectionalLight;
   renderFrame: () => void;
   updateShadowTarget: (x: number, z: number) => void;
-  setEnvironmentMode: (mode: SceneEnvironmentMode) => void;
+  /** `time` defaults to the hour the track is raced at. */
+  setEnvironmentMode: (mode: SceneEnvironmentMode, time?: TimeOfDay) => void;
+  /** Pool of light ahead of the car after dark. */
+  setHeadlight: (at: { x: number; y: number; z: number } | null) => void;
+  /** Renders the current view at high resolution. */
+  capture: () => Promise<Blob | null>;
   setQuality: (quality: GraphicsQuality) => void;
   getQuality: () => GraphicsQuality;
   resize: () => void;
@@ -71,7 +86,9 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
 
   let envMode: SceneEnvironmentMode = 'battle';
   const scene = new THREE.Scene();
-  const skyReflections: { dusk?: THREE.Texture; night?: THREE.Texture; snow?: THREE.Texture } = {};
+  const skyReflections = new Map<Mood, THREE.Texture>();
+  /** Set when a track is shown at another hour than its own. */
+  let movedSun: THREE.Vector3 | null = null;
 
   const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.5, 650);
   camera.position.set(0, 26, 34);
@@ -106,51 +123,40 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
   centerSpot.position.set(0, 12, 2);
   scene.add(centerSpot);
 
-  const setEnvironmentMode = (nextMode: SceneEnvironmentMode) => {
+  const setHeadlight: SceneGraphics['setHeadlight'] = (at) => {
+    centerSpot.color.set(at ? '#ffe3b8' : '#e0f2fe');
+    centerSpot.intensity = at ? 70 : 10;
+    if (at) centerSpot.position.set(at.x, at.y, at.z);
+    else centerSpot.position.set(0, 12, 2);
+  };
+
+  const setEnvironmentMode = (nextMode: SceneEnvironmentMode, time?: TimeOfDay) => {
     envMode = nextMode;
-    const sky = nextMode === 'race_neon' ? 'night' : nextMode === 'race_alpine' ? 'snow' : 'dusk';
-    scene.environment = skyReflections[sky] ??= createSkyReflections(renderer, sky);
+    const track = nextMode === 'battle' ? 'sunset_bay' : TRACK_OF[nextMode];
+    const mood = moodFor(track, time ?? NATIVE_TIME[track]);
+    movedSun = time && time !== NATIVE_TIME[track] ? mood.sunDir : null;
+    applyMood(mood);
+    setHeadlight(null);
+    if (!skyReflections.has(mood)) skyReflections.set(mood, createSkyReflections(renderer, mood));
+    scene.environment = skyReflections.get(mood)!;
     rimLight.intensity = nextMode === 'race_sunset' ? 0.75 : 1.1;
+    if (mood.uNight) rimLight.intensity = 0.4;
     rimLight.color.set(nextMode === 'race_neon' ? '#ffb070' : nextMode === 'battle' ? '#ffe9cf' : '#7dd3fc');
     // In the arena this is the floodlights filling in from the camera side
     if (nextMode === 'battle') rimLight.position.set(35, 48, 70);
     else rimLight.position.set(-55, 30, -48);
-    if (nextMode === 'race_sunset') {
+    if (nextMode !== 'battle') {
       camera.far = 2600;
       camera.fov = 57;
       camera.updateProjectionMatrix();
-      scene.fog = new THREE.FogExp2('#d9a88e', 0.00085);
-      scene.background = new THREE.Color('#e8b594');
-      sunLight.color.set('#ffc284');
-      sunLight.intensity = 3.4;
-      hemiLight.color.set('#b9c8e8');
-      hemiLight.groundColor.set('#6b523c');
-      hemiLight.intensity = 0.7;
-      scene.environmentIntensity = 0.7;
-    } else if (nextMode === 'race_alpine') {
-      camera.far = 2600;
-      camera.fov = 57;
-      camera.updateProjectionMatrix();
-      scene.fog = new THREE.FogExp2('#b9cbe0', 0.0009);
-      scene.background = new THREE.Color('#b9cbe0');
-      sunLight.color.set('#fff2dc');
-      sunLight.intensity = 3.1;
-      hemiLight.color.set('#c2d8f5');
-      hemiLight.groundColor.set('#aebccd');
-      hemiLight.intensity = 0.6;
-      scene.environmentIntensity = 0.5;
-    } else if (nextMode === 'race_neon') {
-      camera.far = 2600;
-      camera.fov = 57;
-      camera.updateProjectionMatrix();
-      scene.fog = new THREE.FogExp2('#232848', 0.0013);
-      scene.background = new THREE.Color('#0b1024');
-      sunLight.color.set('#cfd8ff');
-      sunLight.intensity = 1.9;
-      hemiLight.color.set('#8fa2e0');
-      hemiLight.groundColor.set('#2a2018');
-      hemiLight.intensity = 1.25;
-      scene.environmentIntensity = 1.25;
+      scene.fog = new THREE.FogExp2(...mood.fog);
+      scene.background = new THREE.Color(mood.background);
+      sunLight.color.set(mood.sun[0]);
+      sunLight.intensity = mood.sun[1];
+      hemiLight.color.set(mood.hemi[0]);
+      hemiLight.groundColor.set(mood.hemi[1]);
+      hemiLight.intensity = mood.hemi[2];
+      scene.environmentIntensity = mood.envIntensity;
     } else {
       camera.far = 1400;
       camera.fov = 46;
@@ -170,7 +176,9 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
 
   const updateShadowTarget = (x: number, z: number) => {
     sunLight.target.position.set(x, 0, z);
-    if (envMode === 'race_sunset') {
+    if (movedSun) {
+      sunLight.position.set(x + movedSun.x * 150, movedSun.y * 150, z + movedSun.z * 150);
+    } else if (envMode === 'race_sunset') {
       sunLight.position.set(x - 84, 46, z - 120);
     } else if (envMode === 'race_alpine') {
       sunLight.position.set(x - 87, 59, z - 92);
@@ -205,6 +213,15 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     renderer.render(scene, camera);
   };
 
+  const capture = () => {
+    renderer.setPixelRatio(Math.min(2, 3840 / window.innerWidth));
+    renderer.render(scene, camera);
+    const blob = new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
+    applyResolution();
+    renderer.render(scene, camera);
+    return blob;
+  };
+
   const resize = () => {
     applyResolution();
   };
@@ -219,6 +236,8 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     renderFrame,
     updateShadowTarget,
     setEnvironmentMode,
+    setHeadlight,
+    capture,
     setQuality,
     getQuality: () => quality,
     resize,

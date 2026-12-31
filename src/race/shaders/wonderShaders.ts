@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { ALPINE_COMMON } from './alpineShaders';
 import { DUSK_COMMON } from './duskShaders';
 import { NIGHT_COMMON } from './nightShaders';
-import { NOISE_UNIFORMS } from './noise';
+import { SKY_UNIFORMS } from './mood';
 
 /** Bark of the World Tree. `uv.x` is metres along the limb, `uv.y` 0..1 around it. */
 export function createWorldTreeBarkMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       varying vec3 vN;
@@ -51,7 +51,7 @@ export function createWorldTreeBarkMaterial(): THREE.ShaderMaterial {
         vec3 col = bark * duskLight(N, occl);
         // Sap light breathing up through the deepest furrows
         float vein = smoothstep(0.07, 0.0, ridge) * (1.0 - smoothstep(90.0, 260.0, dist) * 0.7) * smoothstep(0.52, 0.78, noise2(vec2(a * 1.5, vUv.x * 0.03 - uTime * 0.10)));
-        col += vec3(1.0, 0.66, 0.24) * vein * 0.85;
+        col += vec3(1.0, 0.66, 0.24) * vein * (0.85 + 1.2 * uNight);
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }
     `,
@@ -63,7 +63,7 @@ export function createPetalMaterial(center: THREE.Vector3, reach: number): THREE
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uViewH: { value: 720 }, uCenter: { value: center }, uReach: { value: reach } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 }, uViewH: { value: 720 }, uCenter: { value: center }, uReach: { value: reach } },
     vertexShader: /* glsl */ `
       uniform float uTime, uViewH, uReach;
       uniform vec3 uCenter;
@@ -90,13 +90,14 @@ export function createPetalMaterial(center: THREE.Vector3, reach: number): THREE
       varying float vA;
       varying float vSpin;
       varying float vTint;
+      uniform float uWhite;
       void main() {
         vec2 p = gl_PointCoord - 0.5;
         float c = cos(vSpin), s = sin(vSpin);
         p = vec2(c * p.x - s * p.y, (s * p.x + c * p.y) * (1.6 + sin(vSpin * 1.7)));
         float a = smoothstep(0.46, 0.38, length(p) + p.x * 0.25);
         if (a * vA < 0.02) discard;
-        gl_FragColor = vec4(mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.60, 0.62), vTint) * (0.85 + 0.3 * p.x), a * vA * 0.95);
+        gl_FragColor = vec4(mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.60, 0.62), vTint) * (0.85 + 0.3 * p.x) * sqrt(uWhite), a * vA * 0.95);
       }
     `,
   });
@@ -108,7 +109,7 @@ export function createWaterfallMaterial(): THREE.ShaderMaterial {
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       varying vec2 vUv;
@@ -129,7 +130,7 @@ export function createWaterfallMaterial(): THREE.ShaderMaterial {
         float n = noise2(vec2(vUv.x * 11.0, speed)) * 0.6 + noise2(vec2(vUv.x * 27.0, speed * 1.8)) * 0.4;
         float edge = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
         float a = edge * smoothstep(0.18 + fall * 0.22, 0.75, n + 0.18) * (1.0 - fall * 0.35);
-        vec3 col = mix(vec3(0.70, 0.76, 0.84), vec3(1.05, 0.94, 0.82), n);
+        vec3 col = mix(vec3(0.70, 0.76, 0.84), vec3(1.05, 0.94, 0.82), n) * uWhite + vec3(0.02, 0.10, 0.16) * n * uNight;
         gl_FragColor = vec4(applyHaze(col, vWp), a * 0.92);
       }
     `,
@@ -140,7 +141,7 @@ export function createWaterfallMaterial(): THREE.ShaderMaterial {
 export function createGlowFloraMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute vec3 color;
       attribute float aGlow;
@@ -175,7 +176,7 @@ export function createGlowFloraMaterial(): THREE.ShaderMaterial {
         vec3 V = normalize(cameraPosition - vWp);
         if (dot(N, V) < 0.0) N = -N;
         vec3 hue = vSeed < 0.45 ? vec3(0.16, 0.78, 0.86) : vSeed < 0.8 ? vec3(0.50, 0.36, 1.0) : vec3(1.0, 0.38, 0.66);
-        vec3 light = vec3(0.48, 0.58, 0.92) * (0.55 + 0.40 * N.y) + vec3(1.05, 0.90, 0.95) * max(dot(N, MOON_DIR), 0.0);
+        vec3 light = uAmb * 0.96 * (0.55 + 0.40 * N.y) + SUN_COL * max(dot(N, MOON_DIR), 0.0);
         float breathe = 0.78 + 0.22 * sin(uTime * 0.9 + vSeed * 40.0);
         float spots = smoothstep(0.66, 0.74, noise3(vLocal * 4.6 + vSeed * 9.0));
         float rim = pow(1.0 - abs(dot(N, V)), 2.5);
@@ -194,7 +195,7 @@ export function createSkyWhaleMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -249,7 +250,7 @@ export function createSkyWhaleMaterial(): THREE.ShaderMaterial {
 export function createBoneMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { ...NOISE_UNIFORMS },
+    uniforms: { ...SKY_UNIFORMS },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       varying vec3 vN;
@@ -284,7 +285,7 @@ export function createBoneMaterial(): THREE.ShaderMaterial {
 /** Glacial crystal: bright facets, blue depth and light gathered in the heart of each prism. */
 export function createCrystalMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute float aAlong;
       varying vec3 vWp;
@@ -320,11 +321,11 @@ export function createCrystalMaterial(): THREE.ShaderMaterial {
         body = mix(body, vec3(0.58, 0.48, 0.92), smoothstep(0.55, 0.9, noise2(vec2(vSeed * 30.0, vAlong * 3.0))) * 0.45);
         body += vec3(0.45, 0.75, 0.95) * frac * 0.12;
         body += vec3(0.25, 0.70, 0.95) * pow(1.0 - vAlong, 2.0) * (0.45 + 0.12 * sin(uTime * 0.8 + vSeed * 20.0));
-        vec3 sky = mix(horizonColor(R), vec3(0.36, 0.58, 0.88), smoothstep(-0.1, 0.6, R.y));
+        vec3 sky = mix(horizonColor(R), uSkyUp * vec3(1.2, 1.16, 1.128), smoothstep(-0.1, 0.6, R.y));
         vec3 col = mix(body * (0.72 + 0.5 * smoothstep(-0.2, 0.9, dot(N, SUN_DIR))), sky, 0.10 + 0.72 * pow(1.0 - facing, 3.0));
         col += SUN_COL * pow(max(dot(R, SUN_DIR), 0.0), 40.0) * 1.3;
         // Sun shining through towards the viewer
-        col += vec3(0.50, 0.78, 0.90) * pow(max(dot(-V, SUN_DIR), 0.0), 4.0) * 0.45;
+        col += vec3(0.50, 0.78, 0.90) * pow(max(dot(-V, SUN_DIR), 0.0), 4.0) * 0.45 * uWhite;
         col = mix(col, vec3(0.93, 0.96, 1.0) * duskLight(N, 1.0), smoothstep(0.80, 0.95, N.y) * 0.8);
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }

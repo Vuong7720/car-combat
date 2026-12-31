@@ -1,20 +1,10 @@
 import * as THREE from 'three';
-import { NOISE_GLSL, NOISE_UNIFORMS } from './noise';
-
-/** Direction towards the moon; sky, terrain, water and props all light from this. */
-export const NIGHT_MOON_DIR = new THREE.Vector3(0.42, 0.24, -0.88).normalize();
+import { MOOD_GLSL, SKY_UNIFORMS } from './mood';
 
 /** Noise + a single haze model, so every surface dissolves into the same sky colour. */
 export const NIGHT_COMMON = /* glsl */ `
-  const vec3 MOON_DIR = vec3(${NIGHT_MOON_DIR.x.toFixed(4)}, ${NIGHT_MOON_DIR.y.toFixed(4)}, ${NIGHT_MOON_DIR.z.toFixed(4)});
-
-  ${NOISE_GLSL}
-
-  // Sky colour just above the horizon in a given direction
-  vec3 horizonColor(vec3 dir) {
-    float toMoon = pow(max(dot(normalize(vec3(dir.x, 0.0, dir.z) + 1e-4), normalize(vec3(MOON_DIR.x, 0.0, MOON_DIR.z))), 0.0), 3.0);
-    return mix(vec3(0.115, 0.135, 0.285), vec3(0.46, 0.25, 0.40), toMoon);
-  }
+  ${MOOD_GLSL}
+  #define MOON_DIR uSunDir
   vec3 applyHaze(vec3 col, vec3 wp) {
     vec3 v = wp - cameraPosition;
     float d = length(v);
@@ -26,7 +16,7 @@ export const NIGHT_COMMON = /* glsl */ `
 
 export function createNightSkyMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -49,6 +39,21 @@ export function createNightSkyMaterial(): THREE.ShaderMaterial {
         return smoothstep(0.16, 0.0, length(f - off)) * (0.25 + mag * mag) * tw;
       }
 
+      // Curtains of light: thin bright folds with rays rising out of them
+      vec3 aurora(vec3 dir) {
+        vec3 sum = vec3(0.0);
+        for (int i = 0; i < 9; i++) {
+          float k = float(i) / 8.0;
+          vec2 p = dir.xz / (dir.y + 0.12) * (0.9 + k * 0.55);
+          p += vec2(uTime * 0.010, k * 0.15);
+          float fold = noise2(p * 0.9 + fbmFast(p * 1.4 + uTime * 0.02) * 2.2);
+          float curtain = pow(max(1.0 - abs(fold - 0.5) * 7.0, 0.0), 2.0);
+          curtain *= 0.45 + 0.55 * noise2(p * 9.0 + uTime * 0.15);
+          sum += mix(vec3(0.10, 0.95, 0.50), vec3(0.50, 0.22, 0.95), k * k) * curtain * (1.0 - k * 0.55);
+        }
+        return sum * 0.21 * smoothstep(0.05, 0.28, dir.y) * smoothstep(1.0, 0.6, dir.y);
+      }
+
       void main() {
         vec3 dir = normalize(vDir);
         float h = max(dir.y, 0.0);
@@ -62,6 +67,8 @@ export function createNightSkyMaterial(): THREE.ShaderMaterial {
         col += vec3(0.16, 0.17, 0.30) * band * smoothstep(0.32, 0.75, dust) * smoothstep(0.12, 0.5, h);
         float stars = starLayer(dome * 70.0, 0.965) + starLayer(dome * 130.0 + 9.0, 0.95 - band * 0.05) * 0.55;
         col += vec3(0.86, 0.92, 1.0) * stars * smoothstep(0.10, 0.36, h);
+
+        if (uAurora > 0.0 && dir.y > 0.05) col += aurora(dir) * uAurora;
 
         // Moon: shaded disc with maria, tight corona and wide glow
         float md = dot(dir, MOON_DIR);
@@ -131,7 +138,7 @@ export function createNightSkyMaterial(): THREE.ShaderMaterial {
 export function createNightRockMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { ...NOISE_UNIFORMS },
+    uniforms: { ...SKY_UNIFORMS },
     vertexShader: /* glsl */ `
       attribute float aRoad;
       varying vec3 vWp;
@@ -181,13 +188,13 @@ export function createNightRockMaterial(): THREE.ShaderMaterial {
         vec3 albedo = mix(rock, ground, flatness);
 
         float ndl = dot(N, MOON_DIR);
-        vec3 light = vec3(0.50, 0.60, 0.96) * (0.52 + 0.38 * N.y);
-        light += vec3(1.05, 0.90, 0.95) * max(ndl, 0.0) * 1.25;
+        vec3 light = uAmb * (0.52 + 0.38 * N.y);
+        light += SUN_COL * max(ndl, 0.0) * 1.25;
         // Sodium street light spilling off the track onto nearby rock
         float spill = exp(-max(vRoad, 0.0) / 17.0) * (0.55 + 0.45 * noise2(vWp.xz * 0.05));
-        light += vec3(1.75, 0.98, 0.46) * spill * (0.75 - 0.25 * N.y);
+        light += uLamp * vec3(1.75, 0.98, 0.46) * spill * (0.75 - 0.25 * N.y);
         // City glow bouncing off the upper cliffs
-        light += vec3(0.10, 0.36, 0.42) * smoothstep(12.0, 48.0, vWp.y) * (1.0 - flatness * 0.5);
+        light += uLamp * vec3(0.10, 0.36, 0.42) * smoothstep(12.0, 48.0, vWp.y) * (1.0 - flatness * 0.5);
 
         gl_FragColor = vec4(applyHaze(albedo * light, vWp), 1.0);
       }
@@ -197,7 +204,7 @@ export function createNightRockMaterial(): THREE.ShaderMaterial {
 
 export function createNightWaterMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       void main() {
@@ -227,15 +234,15 @@ export function createNightWaterMaterial(): THREE.ShaderMaterial {
         vec3 R = reflect(-V, N);
         R.y = abs(R.y);
 
-        vec3 sky = mix(horizonColor(R), vec3(0.04, 0.055, 0.14), smoothstep(0.0, 0.4, R.y));
+        vec3 sky = mix(horizonColor(R), uSkyUp, smoothstep(0.0, 0.4, R.y));
         // City lights smeared into vertical streaks towards the viewer
         float az = atan(R.z, R.x);
         float col1 = pow(noise2(vec2(az * 38.0, 1.0)), 5.0);
         vec3 tint = mix(vec3(1.0, 0.62, 0.30), vec3(0.20, 0.80, 0.90), step(0.55, hash21(vec2(floor(az * 38.0), 4.0))));
-        sky += tint * col1 * smoothstep(0.42, 0.02, R.y) * 1.15;
+        sky += tint * col1 * smoothstep(0.42, 0.02, R.y) * 1.15 * uLamp;
 
         float fres = 0.05 + 0.95 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
-        vec3 col = mix(vec3(0.012, 0.030, 0.055), sky, fres);
+        vec3 col = mix(vec3(0.012, 0.030, 0.055) * uLift, sky, fres);
         float glint = max(dot(R, MOON_DIR), 0.0);
         col += vec3(1.0, 0.80, 0.70) * (pow(glint, 260.0) * 1.6 + pow(glint, 28.0) * 0.20);
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
@@ -247,7 +254,7 @@ export function createNightWaterMaterial(): THREE.ShaderMaterial {
 /** Tower facades: windows are laid out in metres, so they never stretch with the building. */
 export function createNightTowerMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       varying vec3 vN;
@@ -301,18 +308,18 @@ export function createNightTowerMaterial(): THREE.ShaderMaterial {
         vec3 windows = mix(lamp * on * level * pane, vec3(0.95, 0.72, 0.50) * occupancy * 0.36, blur);
 
         vec3 R = reflect(-V, N);
-        vec3 skyR = mix(horizonColor(R), vec3(0.035, 0.05, 0.12), smoothstep(0.0, 0.45, R.y));
+        vec3 skyR = mix(horizonColor(R), uSkyUp * 0.88, smoothstep(0.0, 0.45, R.y));
         float fres = 0.10 + 0.75 * pow(1.0 - max(dot(N, V), 0.0), 3.5);
         vec3 wall = mix(vec3(0.050, 0.060, 0.090), vec3(0.090, 0.080, 0.085), vSeed);
-        vec3 lit = wall * (0.75 + 1.6 * max(dot(N, MOON_DIR), 0.0));
+        vec3 lit = wall * uLift * (0.75 + 1.6 * max(dot(N, MOON_DIR), 0.0));
         vec3 col = mix(lit, skyR, fres * mix(0.35, 1.0, pane * (1.0 - blur)));
-        col += windows * 0.95;
+        col += windows * 0.95 * uLamp;
         // A few towers carry slim architectural light at the crown
         float accent = step(0.62, fract(vSeed * 7.3));
         vec3 accentCol = mix(vec3(0.10, 0.80, 0.82), vec3(1.0, 0.42, 0.30), step(0.5, fract(vSeed * 19.0)));
-        col += accentCol * accent * smoothstep(0.80, 0.98, vTop) * 0.34;
+        col += accentCol * accent * smoothstep(0.80, 0.98, vTop) * 0.34 * uLamp;
 
-        vec3 roof = vec3(0.045, 0.052, 0.080) * (0.8 + 1.3 * max(dot(N, MOON_DIR), 0.0));
+        vec3 roof = uLift * vec3(0.045, 0.052, 0.080) * (0.8 + 1.3 * max(dot(N, MOON_DIR), 0.0));
         col = mix(col, roof, vFacade.z);
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }
@@ -324,7 +331,7 @@ export function createNightTowerMaterial(): THREE.ShaderMaterial {
 export function createNightPropMaterial(sway: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uSway: { value: sway } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 }, uSway: { value: sway } },
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform float uSway;
@@ -355,9 +362,9 @@ export function createNightPropMaterial(sway: number): THREE.ShaderMaterial {
       void main() {
         vec3 N = normalize(vN);
         vec3 V = normalize(cameraPosition - vWp);
-        vec3 light = vec3(0.48, 0.58, 0.92) * (0.55 + 0.40 * N.y);
-        light += vec3(1.05, 0.90, 0.95) * max(dot(N, MOON_DIR), 0.0) * 1.1;
-        light += vec3(1.75, 0.98, 0.46) * exp(-max(vRoad, 0.0) / 17.0) * 0.65;
+        vec3 light = uAmb * 0.96 * (0.55 + 0.40 * N.y);
+        light += SUN_COL * max(dot(N, MOON_DIR), 0.0) * 1.1;
+        light += uLamp * vec3(1.75, 0.98, 0.46) * exp(-max(vRoad, 0.0) / 17.0) * 0.65;
         float rim = pow(1.0 - abs(dot(N, V)), 3.0) * max(dot(-V, MOON_DIR), 0.0);
         vec3 col = vCol * (0.75 + 0.5 * noise3(vWp * 1.7)) * light + vec3(0.55, 0.40, 0.44) * rim * 0.30;
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
@@ -369,7 +376,7 @@ export function createNightPropMaterial(sway: number): THREE.ShaderMaterial {
 /** Soft additive halos drawn as one Points object. Attributes: aColor (vec3), aSize (metres), aBlink (0..1). */
 export function createGlowPointsMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uViewH: { value: 720 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 }, uViewH: { value: 720 } },
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform float uViewH;

@@ -1,19 +1,8 @@
 import * as THREE from 'three';
-import { NOISE_GLSL, NOISE_UNIFORMS } from './noise';
-
-/** Direction towards the low evening sun. */
-export const DUSK_SUN_DIR = new THREE.Vector3(-0.56, 0.17, -0.8).normalize();
+import { MOOD_GLSL, SKY_UNIFORMS } from './mood';
 
 export const DUSK_COMMON = /* glsl */ `
-  const vec3 SUN_DIR = vec3(${DUSK_SUN_DIR.x.toFixed(4)}, ${DUSK_SUN_DIR.y.toFixed(4)}, ${DUSK_SUN_DIR.z.toFixed(4)});
-  const vec3 SUN_COL = vec3(1.62, 1.06, 0.62);
-  ${NOISE_GLSL}
-
-  vec3 horizonColor(vec3 dir) {
-    float toSun = max(dot(normalize(vec3(dir.x, 0.0, dir.z) + 1e-4), normalize(vec3(SUN_DIR.x, 0.0, SUN_DIR.z))), 0.0);
-    vec3 col = mix(vec3(0.66, 0.60, 0.68), vec3(0.93, 0.70, 0.56), smoothstep(0.0, 0.75, toSun));
-    return mix(col, vec3(1.0, 0.77, 0.48), pow(toSun, 9.0));
-  }
+  ${MOOD_GLSL}
   vec3 applyHaze(vec3 col, vec3 wp) {
     vec3 v = wp - cameraPosition;
     float d = length(v);
@@ -24,13 +13,13 @@ export const DUSK_COMMON = /* glsl */ `
   // Direct sun with a soft terminator plus cool light from the open sky
   vec3 duskLight(vec3 N, float occl) {
     float ndl = smoothstep(-0.12, 0.95, dot(N, SUN_DIR));
-    return SUN_COL * ndl * 1.12 + vec3(0.44, 0.50, 0.68) * (0.62 + 0.34 * N.y) * occl + vec3(0.20, 0.13, 0.09) * max(-N.y + 0.4, 0.0);
+    return SUN_COL * ndl * 1.12 + uAmb * (0.62 + 0.34 * N.y) * occl + vec3(0.20, 0.13, 0.09) * uWhite * max(-N.y + 0.4, 0.0);
   }
 `;
 
 export function createDuskSkyMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -48,17 +37,17 @@ export function createDuskSkyMaterial(): THREE.ShaderMaterial {
         float h = max(dir.y, 0.0);
         float sd = max(dot(dir, SUN_DIR), 0.0);
 
-        vec3 mid = mix(vec3(0.46, 0.55, 0.72), vec3(0.78, 0.66, 0.64), pow(sd, 2.0));
+        vec3 mid = mix(uMid, uMidSun, pow(sd, 2.0));
         vec3 col = mix(horizonColor(dir), mid, smoothstep(0.0, 0.26, h));
-        col = mix(col, vec3(0.17, 0.30, 0.53), smoothstep(0.18, 0.92, h));
-        col += vec3(1.0, 0.60, 0.26) * (pow(sd, 9.0) * 0.20 + pow(sd, 60.0) * 0.32);
+        col = mix(col, uZenith, smoothstep(0.18, 0.92, h));
+        col += uHalo * (pow(sd, 9.0) * 0.20 + pow(sd, 60.0) * 0.32);
 
         if (dir.y > 0.0) {
           // High cirrus, combed by the wind
           vec2 q = dir.xz / (h + 0.22);
           float ci = fbm2(q * vec2(0.9, 3.4) + vec2(uTime * 0.003, fbmFast(q * 1.3) * 1.6));
           float cirrus = smoothstep(0.46, 0.80, ci) * smoothstep(0.12, 0.42, h);
-          col = mix(col, mix(vec3(0.86, 0.74, 0.76), vec3(1.0, 0.83, 0.66), sd), cirrus * 0.55);
+          col = mix(col, mix(uCirrusA, uCirrusB, sd), cirrus * 0.55);
 
           // Cumulus banks: compare density towards the sun for bright rims and shaded bellies
           vec2 cp = dir.xz / (h + 0.16) * 1.15 + vec2(uTime * 0.005, 3.0);
@@ -67,14 +56,14 @@ export function createDuskSkyMaterial(): THREE.ShaderMaterial {
           float cov = smoothstep(0.50, 0.68, base) * smoothstep(0.02, 0.09, h) * (1.0 - smoothstep(0.34, 0.66, h));
           float toward = fbm2(cp + normalize(SUN_DIR.xz) * 0.16 + warp);
           float lit = clamp((base - toward) * 4.5 + 0.42, 0.0, 1.0);
-          vec3 shade = mix(vec3(0.50, 0.48, 0.60), vec3(0.78, 0.55, 0.50), pow(sd, 2.0));
-          vec3 bright = mix(vec3(0.96, 0.82, 0.76), vec3(1.0, 0.86, 0.62), sd);
+          vec3 shade = mix(uShadeA, uShadeB, pow(sd, 2.0));
+          vec3 bright = mix(uLitA, uLitB, sd);
           col = mix(col, mix(shade, bright, lit), cov * 0.90);
         }
 
         // Sun: brighter than white so reflections and glints pick it up
         float disc = smoothstep(0.99925, 0.99955, dot(dir, SUN_DIR));
-        col = mix(col, vec3(5.0, 4.1, 2.6), disc);
+        col = mix(col, uDisc, disc);
 
         // Far headlands stacked in the haze
         float az = atan(dir.z, dir.x);
@@ -98,7 +87,7 @@ export function createDuskSkyMaterial(): THREE.ShaderMaterial {
 export function createDuskTerrainMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
       attribute float aRoad;
       varying vec3 vWp;
@@ -163,7 +152,9 @@ export function createDuskTerrainMaterial(): THREE.ShaderMaterial {
 
         float swash = 0.34 + 0.30 * sin(uTime * 0.7 + noise2(vWp.xz * 0.05) * 9.0);
         float foam = smoothstep(0.20, 0.0, abs(vWp.y - swash)) * smoothstep(0.30, 0.62, noise2(vWp.xz * 0.9 + uTime * 0.2));
-        col = mix(col, vec3(1.0, 0.90, 0.80), foam * 0.75);
+        col = mix(col, vec3(1.0, 0.90, 0.80) * uWhite, foam * 0.75);
+        // Plankton lights up where the surf breaks after dark
+        col += vec3(0.05, 0.55, 0.72) * foam * uNight;
 
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }
@@ -174,7 +165,7 @@ export function createDuskTerrainMaterial(): THREE.ShaderMaterial {
 /** Sea surface. `depthMap` holds terrain height over a centred square of side `extent`, for the shallows. */
 export function createDuskSeaMaterial(depthMap: THREE.Texture, extent: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uDepth: { value: depthMap }, uExtent: { value: extent } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 }, uDepth: { value: depthMap }, uExtent: { value: extent } },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       void main() {
@@ -211,20 +202,22 @@ export function createDuskSeaMaterial(depthMap: THREE.Texture, extent: number): 
         float depth = mix(9.0, max(-texture2D(uDepth, uv).r, 0.0), inside);
 
         vec3 body = mix(vec3(0.20, 0.52, 0.50), vec3(0.035, 0.19, 0.27), smoothstep(0.0, 6.0, depth));
-        body = mix(vec3(0.62, 0.60, 0.47), body, smoothstep(0.0, 1.5, depth));
-        vec3 sky = mix(horizonColor(R), vec3(0.34, 0.45, 0.63), smoothstep(0.0, 0.5, R.y));
+        body = mix(vec3(0.62, 0.60, 0.47), body, smoothstep(0.0, 1.5, depth)) * uWhite;
+        vec3 sky = mix(horizonColor(R), uSkyUp, smoothstep(0.0, 0.5, R.y));
         float fres = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 4.5);
         vec3 col = mix(body, sky, clamp(fres, 0.0, 0.92));
 
         float g = max(dot(R, SUN_DIR), 0.0);
-        col += vec3(1.0, 0.72, 0.40) * (pow(g, 420.0) * 3.0 + pow(g, 48.0) * 0.40);
+        col += mix(uHalo * vec3(1.0, 1.2, 1.54), vec3(0.55, 0.62, 0.85), uNight) * (pow(g, 420.0) * 3.0 + pow(g, 48.0) * 0.40);
 
         // Breakers rolling in, plus scattered whitecaps offshore
         float roll = sin(depth * 2.3 + uTime * 0.9 + noise2(vWp.xz * 0.06) * 5.0);
         float foam = smoothstep(0.55, 1.0, roll) * (1.0 - smoothstep(0.4, 3.2, depth)) * smoothstep(0.32, 0.66, noise2(vWp.xz * 0.7 - uTime * 0.25));
         foam += (1.0 - smoothstep(0.0, 0.5, depth)) * 0.40 * noise2(vWp.xz * 1.6 + uTime * 0.4);
         foam += smoothstep(1.42, 1.62, w) * 0.35 * smoothstep(0.45, 0.7, noise2(vWp.xz * 1.2)) * exp(-dist * 0.004);
-        col = mix(col, vec3(1.0, 0.91, 0.82), clamp(foam, 0.0, 0.85));
+        foam = clamp(foam, 0.0, 0.85);
+        col = mix(col, vec3(1.0, 0.91, 0.82) * uWhite, foam);
+        col += vec3(0.04, 0.50, 0.70) * foam * uNight * (1.0 - smoothstep(0.0, 4.0, depth));
 
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }
@@ -232,11 +225,11 @@ export function createDuskSeaMaterial(depthMap: THREE.Texture, extent: number): 
   });
 }
 
-/** Vertex-coloured instanced props. `translucency` lets low sun glow through leaves. */
+/** Vertex-coloured instanced props. `translucency` lets low sun glow through leaves; `uGlow` makes them shine at night. */
 export function createDuskPropMaterial(sway: number, translucency: number, lightModel = DUSK_COMMON): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    uniforms: { ...NOISE_UNIFORMS, uTime: { value: 0 }, uSway: { value: sway }, uTrans: { value: translucency } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 }, uSway: { value: sway }, uTrans: { value: translucency }, uGlow: { value: 0 } },
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform float uSway;
@@ -259,6 +252,7 @@ export function createDuskPropMaterial(sway: number, translucency: number, light
     `,
     fragmentShader: /* glsl */ `
       uniform float uTrans;
+      uniform float uGlow;
       varying vec3 vWp;
       varying vec3 vN;
       varying vec3 vCol;
@@ -271,6 +265,7 @@ export function createDuskPropMaterial(sway: number, translucency: number, light
         light += SUN_COL * uTrans * pow(max(dot(-V, SUN_DIR), 0.0), 3.0) * vec3(0.9, 1.0, 0.45);
         light += SUN_COL * uTrans * 0.35 * smoothstep(0.0, 0.8, dot(-N, SUN_DIR));
         vec3 col = vCol * (0.78 + 0.44 * noise3(vWp * 1.9)) * light;
+        col += (vCol * 1.5 + vec3(0.10, 0.05, 0.0)) * uGlow * uNight * (0.55 + 0.45 * noise3(vWp * 0.05));
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }
     `,
@@ -280,7 +275,7 @@ export function createDuskPropMaterial(sway: number, translucency: number, light
 /** Village houses: plaster walls with shuttered windows laid out in metres. Attribute `aRoof`: 1 on tiles. */
 export function createDuskHouseMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...NOISE_UNIFORMS },
+    uniforms: { ...SKY_UNIFORMS },
     vertexShader: /* glsl */ `
       attribute float aRoof;
       varying vec3 vWp;
@@ -328,7 +323,7 @@ export function createDuskHouseMaterial(): THREE.ShaderMaterial {
         vec3 roof = mix(vec3(0.60, 0.27, 0.165), vec3(0.70, 0.39, 0.25), noise3(vWp * 1.1)) * tile;
         vec3 col = mix(wall, roof, vRoof) * duskLight(N, 0.85);
 
-        float lamp = pane * step(0.66, hash21(id + vSeed * 71.0));
+        float lamp = pane * step(0.66 - 0.36 * uNight, hash21(id + vSeed * 71.0)) * uLamp;
         col += vec3(1.0, 0.68, 0.32) * lamp * 0.95 * (1.0 - vRoof);
         gl_FragColor = vec4(applyHaze(col, vWp), 1.0);
       }

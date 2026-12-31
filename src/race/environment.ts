@@ -11,12 +11,15 @@ import {
   createDuskSeaMaterial,
   createDuskSkyMaterial,
   createDuskTerrainMaterial,
-  DUSK_SUN_DIR,
 } from './shaders/duskShaders';
 
 export interface RaceEnvironmentVisuals {
   group: THREE.Group;
-  sunDirection: THREE.Vector3;
+  /** Dome that follows the camera; its material can be swapped for another hour. */
+  sky: THREE.Mesh;
+  /** Things that belong to daylight or to the dark only. */
+  dayOnly: THREE.Object3D[];
+  nightOnly: THREE.Object3D[];
   update: (dt: number, elapsed: number, cameraPos: THREE.Vector3) => void;
   dispose: () => void;
 }
@@ -592,5 +595,5 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
     depthTex.dispose();
   };
 
-  return { group, sunDirection: DUSK_SUN_DIR.clone(), update, dispose };
+  return { group, sky: skyDome, dayOnly: gulls.map((g) => g.group), nightOnly: [], update, dispose };
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createStreetLights } from './streetLights';
 import { addCanyonWonders, createGlowPoints, GlowSpot } from './wonders';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RaceEnvironmentVisuals } from './environment';
@@ -10,7 +11,6 @@ import {
   createNightSkyMaterial,
   createNightTowerMaterial,
   createNightWaterMaterial,
-  NIGHT_MOON_DIR,
 } from './shaders/nightShaders';
 
 interface HoverDrone {
@@ -24,8 +24,6 @@ interface HoverDrone {
   phase: number;
 }
 
-const AMBER = new THREE.Color(1.0, 0.62, 0.28);
-const TEAL = new THREE.Color(0.1, 0.72, 0.78);
 const RED = new THREE.Color(1.0, 0.16, 0.12);
 
 function createSignTexture(title: string, sub: string, color: string): THREE.CanvasTexture {
@@ -287,54 +285,10 @@ export function createNeonCanyonEnvironment(track: RaceTrackSpline): RaceEnviron
 
   const wonder = addCanyonWonders({ group, track, rand, heightAt: evalTerrainHeight }, glow);
 
-  // 6. Street-lamp halos and light pools (positions mirror the lamps built in trackMesh)
-  const poolMats: THREE.Matrix4[] = [];
-  const basis = new THREE.Matrix4();
-  for (let i = 0; i < track.samples.length; i += 10) {
-    const s = track.samples[i];
-    if (s.zone === 'tunnel') continue;
-    const c = s.zone === 'bridge' ? TEAL : AMBER;
-    for (const side of [-1, 1]) {
-      const lat = side * (s.halfWidth + 1.35);
-      const p = s.pos.clone().addScaledVector(s.right, lat);
-      p.y += 7.35;
-      glow.push({ p, c, size: 7.5, blink: 0 });
-      basis.makeBasis(s.right, s.tangent.clone().negate(), s.up);
-      const at = s.pos.clone().addScaledVector(s.right, side * (s.halfWidth - 3.4)).addScaledVector(s.up, 0.07);
-      poolMats.push(basis.clone().scale(new THREE.Vector3(12, 21, 1)).setPosition(at));
-    }
-  }
-  const poolMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      varying float vFade;
-      void main() {
-        vUv = uv * 2.0 - 1.0;
-        vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-        vFade = exp(mv.z * 0.004);
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec2 vUv;
-      varying float vFade;
-      void main() {
-        float a = max(1.0 - length(vUv), 0.0);
-        gl_FragColor = vec4(vec3(1.0, 0.66, 0.34) * a * a * 0.40 * vFade, 1.0);
-      }
-    `,
-  });
-  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), poolMat, poolMats.length);
-  poolMats.forEach((m, i) => pools.setMatrixAt(i, m));
-  pools.computeBoundingSphere();
-  group.add(pools);
+  // 6. Street-lamp halos and light pools
+  const lights = createStreetLights(track);
+  glow.push(...lights.glow);
+  group.add(lights.pools);
 
   // 7. Trackside signs on steel posts
   const postMat = new THREE.MeshStandardMaterial({ color: '#2b313d', roughness: 0.5, metalness: 0.7 });
@@ -409,8 +363,8 @@ export function createNeonCanyonEnvironment(track: RaceTrackSpline): RaceEnviron
 
   const dispose = () => {
     // Geometries and textures are released by disposeGroupResources() in RaceManager
-    for (const m of [...timed, ...wonder.materials, rockMat, boulderMat, poolMat]) m.dispose();
+    for (const m of [...timed, ...wonder.materials, rockMat, boulderMat, lights.pools.material]) m.dispose();
   };
 
-  return { group, sunDirection: NIGHT_MOON_DIR.clone(), update, dispose };
+  return { group, sky: skyDome, dayOnly: [], nightOnly: [lights.pools, glowPoints], update, dispose };
 }

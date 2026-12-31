@@ -20,6 +20,8 @@ const DRIFT_COLORS = { 1: '#8cc4ff', 2: '#ffb238', 3: '#cda6ff' } as const;
 
 export class RaceManager {
   private airborneCars = new Set<string>();
+  private playerWasAirborne = false;
+  private scrapeTimer = 0;
   readonly worldGroup = new THREE.Group();
   track!: RaceTrackSpline;
   currentTrackId: RaceTrackId = 'sunset_bay';
@@ -344,11 +346,12 @@ export class RaceManager {
       onJumpRamp: (car) => {
         this.particles.emitDust(car.x, car.y, car.z, 8, car.vx, car.vz);
         if (car.isPlayer) {
-          this.audio.playBoing();
+          this.audio.playBoost();
           this.screenShake = Math.max(this.screenShake, 0.32);
         }
       },
       onWallScrape: (car, x, y, z, impact) => {
+        if (car.isPlayer) this.scrapeTimer = 0.12;
         if (Math.random() < 0.45) {
           this.particles.emitSparks(x, y, z, impact > 14 ? 9 : 4, '#ffa040', car.vx * 0.6, car.vz * 0.6);
         }
@@ -369,6 +372,7 @@ export class RaceManager {
         if (car.isPlayer) {
           const isFinal = newLap === RACE_CONFIG.TOTAL_LAPS;
           this.audio.playLapFanfare(isFinal);
+          if (isFinal) this.audio.setMusicIntense(true);
           hud.showBanner(
             isFinal ? 'Vòng cuối cùng!' : `Vòng ${newLap} / ${RACE_CONFIG.TOTAL_LAPS}`,
             isFinal ? '#ff8a78' : '#ffd489',
@@ -410,7 +414,6 @@ export class RaceManager {
           this.audio.playBoost();
           this.screenShake = Math.max(this.screenShake, 0.42);
         } else if (item === 'emp') {
-          this.audio.playEmpThunder();
           this.screenShake = Math.max(this.screenShake, 0.65);
         } else if (item === 'rocket' || item === 'apex_strike') {
           this.audio.playLaser();
@@ -426,7 +429,6 @@ export class RaceManager {
             this.audio.playBankSuccess();
             hud.showBanner('Khiên đã chặn đòn', '#7ed3b2', 1.4);
           } else {
-            this.audio.playExplosion();
             this.screenShake = Math.max(this.screenShake, 0.72);
             const meta = RACE_ITEMS[item];
             hud.showBanner(`Trúng ${meta.name}!`, '#ff8a78', 1.5);
@@ -435,10 +437,12 @@ export class RaceManager {
       },
       onExplosionFx: (x, y, z, color, scale) => {
         // The blast travels with the car it hit, so the player sees it instead of driving out of it.
+        this.audio.playExplosion(this.loudness(x, z));
         const hit = this.cars.find((c) => Math.hypot(c.x - x, c.z - z) < 6);
         this.particles.emitBlast(x, y, z, color, 2.6 + scale * 1.5, hit ? hit.vx * 0.6 : 0, hit ? hit.vz * 0.6 : 0);
       },
       onLightningFx: (victim) => {
+        this.audio.playEmpThunder(this.loudness(victim.x, victim.z));
         this.particles.emitLightning(victim.x + victim.vx * 0.12, victim.y, victim.z + victim.vz * 0.12, '#8cc4ff');
       },
       onProjectileTrail: (x, y, z, cold) => {
@@ -468,18 +472,14 @@ export class RaceManager {
 
       this.finishDelayTimer -= dt;
       if (this.finishDelayTimer <= 0) {
-        this.audio.updateEngine(false, 0, false);
+        this.audio.stopDriving();
         onFinishCallback();
         return;
       }
     }
 
     // 5. Engine Audio
-    this.audio.updateEngine(
-      true,
-      Math.abs(this.player.speed) * 0.75,
-      this.player.boostTimer > 0 || this.player.starTimer > 0
-    );
+    this.updateDrivingSound(dt);
 
     // 6. Chase Camera with Dynamic FOV & Rear-View Support
     this.updateChaseCamera(camera, dt);
@@ -487,6 +487,51 @@ export class RaceManager {
 
     // 7. Update HUD
     hud.update(this.player, this.cars, this.raceElapsed, countdownText);
+  }
+
+  /** How loud something at this spot is to the player, 0..1. */
+  private loudness(x: number, z: number): number {
+    return 1 / (1 + Math.pow(Math.hypot(x - this.player.x, z - this.player.z) / 26, 2));
+  }
+
+  private updateDrivingSound(dt: number) {
+    const p = this.player;
+    this.scrapeTimer = Math.max(0, this.scrapeTimer - dt);
+    if (this.playerWasAirborne && !p.airborne) this.audio.playLanding(Math.abs(p.speed) / 50);
+    this.playerWasAirborne = p.airborne;
+
+    const speed = Math.abs(p.speed);
+    let slip = 0;
+    if (p.driftDir !== 0) slip = 0.75;
+    else if (p.spinTimer > 0 && speed > 6) slip = 1;
+    else if (p.input.brake > 0.5 && p.speed > 22) slip = 0.6;
+    else if (this.raceStarted && this.raceElapsed < 0.8 && p.input.throttle > 0.5) slip = 0.8;
+
+    const rivals = this.cars
+      .filter((c) => c !== p)
+      .map((c) => {
+        const dx = c.x - p.x;
+        const dz = c.z - p.z;
+        const distance = Math.hypot(dx, dz);
+        // Screen right is the car's right-hand side.
+        const pan = (-dx * Math.cos(p.yaw) + dz * Math.sin(p.yaw)) / Math.max(4, distance);
+        return { distance, pan, speed: Math.abs(c.speed) };
+      })
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, 2);
+
+    this.audio.updateDriving(
+      {
+        speed,
+        topSpeed: 62,
+        throttle: p.input.throttle,
+        boost: p.boostTimer > 0 || p.starTimer > 0,
+        slip,
+        scraping: this.scrapeTimer > 0 && speed > 5,
+        airborne: p.airborne,
+      },
+      rivals
+    );
   }
 
   /** Contact point of a rear tyre, following the slope and banking of the road. */

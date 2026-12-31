@@ -13,6 +13,7 @@ import { HazardSystem } from './game/hazards';
 import { MatchManager } from './game/matchManager';
 import { PowerupSystem } from './game/powerups';
 import { WeaponSystem } from './game/weapons';
+import { musicLabel } from './ui/icons';
 import { SynthAudio } from './audio/synthAudio';
 import { MultiplayerRoom, RosterEntry, NetRole } from './net/multiplayer';
 import { createHUD, HUDController } from './ui/hud';
@@ -169,16 +170,29 @@ function setPausedState(nextPaused: boolean) {
   if (paused) {
     keys.clear();
     mouseDown = false;
-    audio.updateEngine(false, 0, false);
+    audio.stopDriving();
   }
+  audio.setPaused(paused);
 }
+
+// Browsers only allow sound after the first tap or key press.
+for (const type of ['pointerdown', 'keydown']) {
+  window.addEventListener(type, () => audio.unlock(), { once: true });
+}
+document.addEventListener('click', (e) => {
+  if (!(e.target as Element).closest?.('[data-music-toggle]')) return;
+  audio.toggleMusic();
+  document.querySelectorAll('[data-music-toggle]').forEach((b) => (b.innerHTML = musicLabel()));
+});
 
 function exitGame() {
   mode = 'exited';
   paused = false;
   keys.clear();
   mouseDown = false;
-  audio.updateEngine(false, 0, false);
+  audio.stopDriving();
+  audio.setCrowd(0);
+  audio.playMusic('menu');
   mp.leaveRoom(true);
   if (touchControls) {
     touchControls.destroy();
@@ -340,7 +354,10 @@ function renderCurrentStartMenu() {
 function showMenu() {
   mode = 'menu';
   paused = false;
-  audio.updateEngine(false, 0, false);
+  audio.stopDriving();
+  audio.setPaused(false);
+  audio.setCrowd(0);
+  audio.playMusic('menu');
   if (touchControls) {
     touchControls.destroy();
     touchControls = null;
@@ -385,6 +402,9 @@ function startRaceGame() {
   match.cleanup();
   raceManager.loadTrack(selectedTrack);
   setWorldVisibility(selectedTrack === 'neon_canyon' ? 'race_neon' : 'race_sunset');
+  audio.setPaused(false);
+  audio.setCrowd(0);
+  audio.playMusic(selectedTrack);
   mode = 'racing';
 
   raceHud = createRaceHUD(uiRoot, raceManager.track, {
@@ -452,6 +472,9 @@ function prepareMatchHUD() {
     touchControls.destroy();
     touchControls = null;
   }
+  audio.setPaused(false);
+  audio.setCrowd(1);
+  audio.playMusic('arena');
   mode = 'playing';
   hud = createHUD(
     uiRoot,

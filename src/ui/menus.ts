@@ -3,7 +3,7 @@ import { CarEntity } from '../game/types';
 import { LobbyPlayer, NetRole } from '../net/multiplayer';
 import { RACE_CAR_SPECS, RACE_CONFIG, RACE_TRACKS } from '../race/raceConstants';
 import { RaceTrackId } from '../race/raceTypes';
-import { escapeHtml, icon, muteLabel, qualityLabel } from './icons';
+import { escapeHtml, icon, musicButton, muteLabel, qualityLabel } from './icons';
 import { bindTouchSettings, touchSettingButtons, touchSettings } from './touchSettings';
 import { trackMapSvg } from './trackMap';
 import { isTouchDevice } from '../utils/mobile';
@@ -214,6 +214,7 @@ export function renderStartMenu(
             <button id="btn-menu-mute" class="btn setting-pill">
               ${muteLabel(muted)}
             </button>
+            ${musicButton('btn setting-pill')}
             <button id="btn-menu-quality" class="btn setting-pill">
               ${qualityLabel(quality)}
             </button>

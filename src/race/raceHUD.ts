@@ -1,7 +1,8 @@
 import { RACE_CONFIG, RACE_ITEMS, RACE_TRACKS } from './raceConstants';
 import { RaceTrackSpline } from './trackSpline';
 import { RaceCarEntity, RaceTrackId } from './raceTypes';
-import { escapeHtml, icon, qualityLabel } from '../ui/icons';
+import { escapeHtml, icon, musicButton, qualityLabel } from '../ui/icons';
+import { audioPrefs } from '../audio/prefs';
 import { bindTouchSettings, touchSettingButtons } from '../ui/touchSettings';
 
 export interface RaceHUDController {
@@ -63,7 +64,7 @@ export function createRaceHUD(
       <div class="race-top-right">
         <div class="race-btn-row pointer-auto">
           <button id="race-btn-pause" class="icon-btn" aria-label="Tạm dừng" title="Tạm dừng">${icon('pause')}</button>
-          <button id="race-btn-mute" class="icon-btn" aria-label="Âm thanh" title="Âm thanh">${icon('sound')}</button>
+          <button id="race-btn-mute" class="icon-btn" aria-label="Âm thanh" title="Âm thanh">${icon(audioPrefs.muted ? 'mute' : 'sound')}</button>
           <button id="race-btn-fs" class="icon-btn" aria-label="Toàn màn hình" title="Toàn màn hình">${icon('fullscreen')}</button>
         </div>
         <div class="race-minimap-wrap">
@@ -109,6 +110,7 @@ export function createRaceHUD(
         <div class="pause-actions">
           <button id="race-btn-resume" class="btn play-btn pause-btn">Tiếp tục</button>
           <button id="race-btn-restart" class="btn secondary-btn pause-btn">${icon('restart')}Đua lại từ đầu</button>
+          ${musicButton('btn pause-btn')}
           <button id="race-btn-quality" class="btn pause-btn">
             ${qualityLabel(callbacks.initialQuality)}
           </button>

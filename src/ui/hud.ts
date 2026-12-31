@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ARENA, BOUNTY, OVERDRIVE, POWERUP_INFO, UpgradeOption } from '../config/constants';
 import { ActiveExtractionZone } from '../game/powerups';
 import { CarEntity, KillFeedItem } from '../game/types';
-import { escapeHtml, icon, muteLabel, qualityLabel } from './icons';
+import { escapeHtml, icon, musicButton, muteLabel, qualityLabel } from './icons';
 import { isStandalonePWA, triggerPWAInstall } from '../utils/pwa';
 
 export interface HUDController {
@@ -74,6 +74,7 @@ export function createHUD(
 
         <div class="settings-grid">
           <button id="btn-mute" class="btn setting-pill">${muteLabel(false)}</button>
+          ${musicButton('btn setting-pill')}
           <button id="btn-pause-quality" class="btn setting-pill">
             ${qualityLabel(initialQuality)}
           </button>

@@ -1,382 +1,345 @@
+import { MusicPlayer, MusicTheme } from './music';
+import { audioPrefs, saveAudioPrefs } from './prefs';
+import { ENGINE_HIGH_HZ, ENGINE_LOW_HZ, reverbImpulse, SampleName, SAMPLES } from './samples';
+
+/** What the player's car is doing, for the continuous sounds. */
+export interface DrivingState {
+  speed: number;
+  topSpeed: number;
+  throttle: number;
+  boost: boolean;
+  /** 0..1, how hard the tyres are sliding. */
+  slip: number;
+  scraping: boolean;
+  airborne: boolean;
+}
+
+export interface RivalSound {
+  distance: number;
+  /** -1 left .. 1 right */
+  pan: number;
+  speed: number;
+}
+
+interface EngineVoice {
+  low: AudioBufferSourceNode;
+  high: AudioBufferSourceNode;
+  lowGain: GainNode;
+  highGain: GainNode;
+  filter: BiquadFilterNode;
+  pan: StereoPannerNode | null;
+  out: GainNode;
+}
+
+const GEARS = [0, 0.17, 0.33, 0.52, 0.74, 1.12];
+
 export class SynthAudio {
   private ctx: AudioContext | null = null;
-  private muted = false;
-  private engineOsc: OscillatorNode | null = null;
-  private engineGain: GainNode | null = null;
+  private master!: GainNode;
+  private fx!: GainNode;
+  private room!: GainNode;
+  private musicBus!: GainNode;
+  private music: MusicPlayer | null = null;
+  private wantedTheme: MusicTheme | null = null;
+  private buffers = new Map<SampleName, AudioBuffer>();
   private lastPlayed = new Map<string, number>();
+  private engine!: EngineVoice;
+  private rivals: EngineVoice[] = [];
+  private loops = {} as Record<'screech' | 'wind' | 'scrape' | 'crowd', GainNode>;
+  private screechSrc!: AudioBufferSourceNode;
+  private gear = 1;
+  private shiftDip = 0;
 
   unlock() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
-      this.setupEngine();
+      this.build(this.ctx);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) this.ctx?.suspend();
+        else this.ctx?.resume();
+      });
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  private build(ctx: AudioContext) {
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.18;
+    limiter.connect(ctx.destination);
+    this.master = ctx.createGain();
+    this.master.gain.value = audioPrefs.muted ? 0 : 0.9;
+    this.master.connect(limiter);
+
+    this.fx = ctx.createGain();
+    this.fx.connect(this.master);
+    const reverb = ctx.createConvolver();
+    const impulse = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 1.5), ctx.sampleRate);
+    for (const ch of [0, 1]) impulse.getChannelData(ch).set(reverbImpulse(ctx.sampleRate));
+    reverb.buffer = impulse;
+    this.room = ctx.createGain();
+    this.room.connect(reverb).connect(this.master);
+
+    this.musicBus = ctx.createGain();
+    this.musicBus.gain.value = audioPrefs.music ? 0.5 : 0;
+    this.musicBus.connect(this.master);
+    this.music = new MusicPlayer(ctx, this.musicBus, (n) => this.buffer(n));
+
+    this.engine = this.engineVoice(ctx);
+    this.rivals = [this.engineVoice(ctx), this.engineVoice(ctx)];
+    for (const name of ['screech', 'wind', 'scrape', 'crowd'] as const) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.buffer(name);
+      src.loop = true;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(g).connect(this.fx);
+      if (name === 'screech') {
+        g.connect(this.room);
+        this.screechSrc = src;
+      }
+      src.start();
+      this.loops[name] = g;
     }
+    if (this.wantedTheme) this.playMusic(this.wantedTheme);
+
+    // Compute the remaining sounds in small slices so the first explosion does not stutter.
+    const todo = (Object.keys(SAMPLES) as SampleName[]).filter((n) => !this.buffers.has(n));
+    const next = () => {
+      const n = todo.pop();
+      if (!n) return;
+      this.buffer(n);
+      window.setTimeout(next, 30);
+    };
+    window.setTimeout(next, 60);
+  }
+
+  private buffer(name: SampleName): AudioBuffer {
+    let b = this.buffers.get(name);
+    if (!b) {
+      const ctx = this.ctx!;
+      const data = SAMPLES[name](ctx.sampleRate);
+      b = ctx.createBuffer(1, data.length, ctx.sampleRate);
+      b.getChannelData(0).set(data);
+      this.buffers.set(name, b);
+    }
+    return b;
+  }
+
+  private engineVoice(ctx: AudioContext): EngineVoice {
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 900;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    // Older Safari has no stereo panner; rivals are simply centred there.
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) filter.connect(out).connect(pan).connect(this.fx);
+    else filter.connect(out).connect(this.fx);
+    const layer = (name: SampleName) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.buffer(name);
+      src.loop = true;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(g).connect(filter);
+      src.start(0, Math.random());
+      return [src, g] as const;
+    };
+    const [low, lowGain] = layer('engineLow');
+    const [high, highGain] = layer('engineHigh');
+    return { low, high, lowGain, highGain, filter, pan, out };
   }
 
   isMuted(): boolean {
-    return this.muted;
+    return audioPrefs.muted;
   }
 
   toggleMute(): boolean {
-    this.muted = !this.muted;
-    if (this.engineGain && this.ctx) {
-      this.engineGain.gain.setTargetAtTime(this.muted ? 0 : 0.03, this.ctx.currentTime, 0.05);
-    }
-    return this.muted;
+    audioPrefs.muted = !audioPrefs.muted;
+    if (this.ctx) this.master.gain.setTargetAtTime(audioPrefs.muted ? 0 : 0.9, this.ctx.currentTime, 0.04);
+    saveAudioPrefs();
+    return audioPrefs.muted;
   }
 
-  private setupEngine() {
+  toggleMusic(): boolean {
+    audioPrefs.music = !audioPrefs.music;
+    if (this.ctx) {
+      this.musicBus.gain.setTargetAtTime(audioPrefs.music ? 0.5 : 0, this.ctx.currentTime, 0.08);
+      if (audioPrefs.music && this.wantedTheme) this.music?.play(this.wantedTheme);
+      else this.music?.stop();
+    }
+    saveAudioPrefs();
+    return audioPrefs.music;
+  }
+
+  playMusic(theme: MusicTheme) {
+    this.wantedTheme = theme;
+    if (this.ctx && audioPrefs.music) this.music?.play(theme);
+  }
+
+  setMusicIntense(on: boolean) {
+    this.music?.setIntense(on);
+  }
+
+  /** Lower the music behind the pause menu. */
+  setPaused(paused: boolean) {
+    if (this.ctx && audioPrefs.music) this.musicBus.gain.setTargetAtTime(paused ? 0.17 : 0.5, this.ctx.currentTime, 0.12);
+  }
+
+  // ---------- Continuous sounds ----------
+
+  private driveEngine(v: EngineVoice, rpm: number, load: number, volume: number, smooth: number) {
+    const now = this.ctx!.currentTime;
+    const firing = 42 + rpm * 208;
+    v.low.playbackRate.setTargetAtTime(firing / ENGINE_LOW_HZ, now, smooth);
+    v.high.playbackRate.setTargetAtTime(firing / ENGINE_HIGH_HZ, now, smooth);
+    const mix = Math.min(1, Math.max(0, (rpm - 0.25) / 0.5));
+    v.lowGain.gain.setTargetAtTime(Math.cos((mix * Math.PI) / 2) * 0.95 + 0.12, now, 0.05);
+    v.highGain.gain.setTargetAtTime(Math.sin((mix * Math.PI) / 2) * 0.8, now, 0.05);
+    v.filter.frequency.setTargetAtTime(500 + rpm * 1900 + load * 2300, now, 0.06);
+    v.out.gain.setTargetAtTime(volume, now, 0.06);
+  }
+
+  /** Call every frame while driving. */
+  updateDriving(d: DrivingState, rivals: RivalSound[] = []) {
     if (!this.ctx) return;
-    const osc = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    osc.type = 'sawtooth';
-    osc.frequency.value = 65;
-
-    filter.type = 'lowpass';
-    filter.frequency.value = 260;
-
-    gain.gain.value = 0;
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start();
-
-    this.engineOsc = osc;
-    this.engineGain = gain;
-  }
-
-  updateEngine(active: boolean, speed: number, nitro: boolean) {
-    if (!this.ctx || !this.engineOsc || !this.engineGain) return;
     const now = this.ctx.currentTime;
-    if (!active || this.muted) {
-      this.engineGain.gain.setTargetAtTime(0, now, 0.08);
-      return;
-    }
-    const targetFreq = 62 + Math.min(45, speed) * 2.4 + (nitro ? 35 : 0);
-    const targetGain = 0.025 + Math.min(1, speed / 30) * 0.025;
-    this.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.06);
-    this.engineGain.gain.setTargetAtTime(targetGain, now, 0.06);
+    const ratio = Math.min(1.1, Math.abs(d.speed) / d.topSpeed);
+
+    // Automatic gearbox with a little hysteresis, so it does not hunt between two gears.
+    if (ratio > GEARS[this.gear] && this.gear < 5) {
+      this.gear++;
+      this.shiftDip = now + 0.09;
+      if (d.throttle > 0.3 && !d.airborne) this.play('gear', 0.35, 1, 0, 0);
+    } else if (this.gear > 1 && ratio < GEARS[this.gear - 1] * 0.86) this.gear--;
+    const lo = GEARS[this.gear - 1];
+    const inGear = (ratio - lo) / (GEARS[this.gear] - lo);
+    let rpm = this.gear === 1 ? 0.08 + inGear * 0.85 : 0.42 + inGear * 0.5;
+    if (ratio < 0.02) rpm = 0.08 + d.throttle * 0.5; // revving on the grid
+    if (d.airborne) rpm = Math.min(1.05, rpm + 0.2);
+    if (d.boost) rpm += 0.1;
+    const load = now < this.shiftDip ? 0 : Math.max(d.throttle, d.boost ? 1 : 0);
+    this.driveEngine(this.engine, Math.max(0.05, rpm), load, 0.1 + load * 0.07 + rpm * 0.04, 0.045);
+
+    const slip = d.airborne ? 0 : d.slip;
+    this.loops.screech.gain.setTargetAtTime(slip * 0.17, now, slip > 0.05 ? 0.05 : 0.09);
+    this.screechSrc.playbackRate.setTargetAtTime(0.82 + ratio * 0.3 + slip * 0.08, now, 0.1);
+    this.loops.wind.gain.setTargetAtTime(Math.pow(ratio, 2.2) * 0.16 + (d.boost ? 0.07 : 0), now, 0.15);
+    this.loops.scrape.gain.setTargetAtTime(d.scraping ? 0.2 : 0, now, 0.03);
+
+    this.rivals.forEach((v, i) => {
+      const r = rivals[i];
+      if (!r || r.distance > 60) {
+        v.out.gain.setTargetAtTime(0, now, 0.1);
+        return;
+      }
+      const near = 1 / (1 + Math.pow(r.distance / 9, 2));
+      const q = Math.min(1, r.speed / d.topSpeed);
+      this.driveEngine(v, 0.3 + ((q * 4.3) % 1) * 0.45 + i * 0.05, 0.6, near * 0.15, 0.09);
+      v.pan?.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, r.pan)), now, 0.06);
+    });
   }
 
-  private canPlay(key: string, cooldownMs = 55): boolean {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return false;
+  stopDriving() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const v of [this.engine, ...this.rivals]) v.out.gain.setTargetAtTime(0, now, 0.08);
+    for (const name of ['screech', 'wind', 'scrape'] as const) this.loops[name].gain.setTargetAtTime(0, now, 0.06);
+    this.gear = 1;
+  }
+
+  setCrowd(level: number) {
+    if (this.ctx) this.loops.crowd.gain.setTargetAtTime(level * 0.11, this.ctx.currentTime, 0.5);
+  }
+
+  // ---------- One-shots ----------
+
+  private play(name: SampleName, volume: number, rate = 1, echo = 0, cooldownMs = 55) {
+    if (audioPrefs.muted || !this.ctx || this.ctx.state !== 'running' || volume < 0.01) return;
     const now = performance.now();
-    const prev = this.lastPlayed.get(key) ?? 0;
-    if (now - prev < cooldownMs) return false;
-    this.lastPlayed.set(key, now);
-    return true;
-  }
-
-  playLaser() {
-    if (!this.canPlay('laser', 80) || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(920, now);
-    osc.frequency.exponentialRampToValueAtTime(220, now + 0.14);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.15);
-  }
-
-  playBullet() {
-    if (!this.canPlay('bullet', 65) || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(480, now);
-    osc.frequency.exponentialRampToValueAtTime(160, now + 0.08);
-    gain.gain.setValueAtTime(0.09, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.09);
-  }
-
-  playMortar() {
-    if (!this.canPlay('mortar', 70) || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(260, now);
-    osc.frequency.exponentialRampToValueAtTime(75, now + 0.16);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.17);
-    this.playNoiseBurst(0.14, 950, 0.08, 'bandpass');
-  }
-
-  playSaw() {
-    if (!this.canPlay('saw', 140) || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(140, now);
-    osc.frequency.linearRampToValueAtTime(210, now + 0.09);
-    gain.gain.setValueAtTime(0.07, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.11);
-  }
-
-  playBoing() {
-    if (!this.canPlay('boing', 90) || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(210, now);
-    osc.frequency.exponentialRampToValueAtTime(620, now + 0.12);
-    osc.frequency.exponentialRampToValueAtTime(340, now + 0.24);
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.26);
-  }
-
-  playCrash() {
-    if (!this.canPlay('crash', 80) || !this.ctx) return;
-    this.playNoiseBurst(0.12, 550, 0.11);
-  }
-
-  playExplosion() {
-    if (!this.canPlay('explosion', 70) || !this.ctx) return;
-    this.playNoiseBurst(0.32, 360, 0.19);
-  }
-
-  playLevelUp() {
-    if (!this.canPlay('lvl', 200) || !this.ctx) return;
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((freq, idx) => {
-      if (!this.ctx) return;
-      const t = this.ctx.currentTime + idx * 0.06;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.1, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.17);
-    });
-  }
-
-  playCrowdCheer() {
-    if (!this.canPlay('cheer', 800) || !this.ctx) return;
-    this.playNoiseBurst(0.65, 1100, 0.08, 'bandpass');
-  }
-
-  playExtractTick(progressRatio: number) {
-    if (!this.canPlay('extract_tick', 260) || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    const baseFreq = 440 + progressRatio * 520;
-    osc.frequency.setValueAtTime(baseFreq, now);
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.11);
-  }
-
-  playBankSuccess() {
-    if (!this.canPlay('bank', 250) || !this.ctx) return;
-    const notes = [587.33, 739.99, 880, 1174.66];
-    notes.forEach((freq, idx) => {
-      if (!this.ctx) return;
-      const t = this.ctx.currentTime + idx * 0.055;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.12, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.21);
-    });
-  }
-
-  playCountdownBeep(isGo: boolean) {
-    if (!this.canPlay(isGo ? 'race_go' : 'race_beep', 200) || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = isGo ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
-    if (isGo) osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.28);
-    gain.gain.setValueAtTime(isGo ? 0.16 : 0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.38 : 0.18));
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + (isGo ? 0.4 : 0.2));
-  }
-
-  playBoost() {
-    if (!this.canPlay('boost', 120) || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(190, now);
-    osc.frequency.exponentialRampToValueAtTime(640, now + 0.26);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.34);
-    this.playNoiseBurst(0.24, 1600, 0.08, 'bandpass');
-  }
-
-  playItemPickup() {
-    if (!this.canPlay('item_pick', 120) || !this.ctx) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(1040, now + 0.14);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.16);
-  }
-
-  playItemLocked() {
-    if (!this.canPlay('item_lock', 150) || !this.ctx) return;
-    const notes = [659.25, 987.77];
-    notes.forEach((freq, idx) => {
-      if (!this.ctx) return;
-      const t = this.ctx.currentTime + idx * 0.07;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.12, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.19);
-    });
-  }
-
-  playEmpThunder() {
-    if (!this.canPlay('emp_thunder', 300) || !this.ctx) return;
-    this.playNoiseBurst(0.55, 620, 0.22, 'lowpass');
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(320, now);
-    osc.frequency.exponentialRampToValueAtTime(48, now + 0.45);
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.48);
-  }
-
-  playLapFanfare(isFinal: boolean) {
-    if (!this.canPlay('lap_fanfare', 400) || !this.ctx) return;
-    const notes = isFinal ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [523.25, 659.25, 783.99];
-    notes.forEach((freq, idx) => {
-      if (!this.ctx) return;
-      const t = this.ctx.currentTime + idx * 0.075;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.12, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.24);
-    });
-  }
-
-  playVictoryFanfare() {
-    if (!this.canPlay('victory_fanfare', 500) || !this.ctx) return;
-    const notes = [523.25, 659.25, 783.99, 1046.5, 987.77, 1046.5, 1318.5];
-    notes.forEach((freq, idx) => {
-      if (!this.ctx) return;
-      const t = this.ctx.currentTime + idx * 0.09;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.14, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.32);
-    });
-  }
-
-  private playNoiseBurst(
-    duration: number,
-    filterFreq: number,
-    volume: number,
-    filterType: BiquadFilterType = 'lowpass'
-  ) {
-    if (!this.ctx) return;
-    const sampleRate = this.ctx.sampleRate;
-    const len = Math.floor(sampleRate * duration);
-    const buffer = this.ctx.createBuffer(1, len, sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
+    if (now - (this.lastPlayed.get(name) ?? -1e9) < cooldownMs) return;
+    this.lastPlayed.set(name, now);
     const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.buffer(name);
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = volume;
+    src.connect(g).connect(this.fx);
+    if (echo > 0) {
+      const send = this.ctx.createGain();
+      send.gain.value = echo;
+      g.connect(send).connect(this.room);
+    }
+    src.start();
+  }
 
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = filterType;
-    filter.frequency.value = filterFreq;
+  private vary(amount = 0.08) {
+    return 1 + (Math.random() - 0.5) * 2 * amount;
+  }
 
-    const gain = this.ctx.createGain();
-    const now = this.ctx.currentTime;
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    src.start(now);
+  playLaser(volume = 1) {
+    this.play('laser', 0.26 * volume, this.vary(0.05), 0.2, 80);
+  }
+  playBullet() {
+    this.play('bullet', 0.2, this.vary(0.1), 0.1, 65);
+  }
+  playMortar() {
+    this.play('launch', 0.32, this.vary(), 0.2, 70);
+  }
+  playSaw() {
+    this.play('saw', 0.13, this.vary(0.12), 0, 120);
+  }
+  playBoing() {
+    this.play('spring', 0.38, this.vary(0.05), 0.1, 90);
+  }
+  playLanding(force: number) {
+    this.play('land', 0.25 + 0.35 * Math.min(1, force), this.vary(), 0, 150);
+  }
+  playCrash(volume = 1) {
+    this.play('crash', 0.42 * volume, this.vary(0.14), 0.15, 90);
+  }
+  playExplosion(volume = 1) {
+    this.play('explosion', 0.62 * volume, this.vary(0.12), 0.35, 80);
+  }
+  playEmpThunder(volume = 1) {
+    this.play('thunder', 0.6 * volume, this.vary(), 0.4, 200);
+  }
+  playBoost() {
+    this.play('boost', 0.4, this.vary(0.05), 0.12, 150);
+  }
+  playCrowdCheer() {
+    this.play('cheer', 0.3, this.vary(), 0.2, 900);
+  }
+  playLevelUp() {
+    this.play('levelUp', 0.3, 1, 0.25, 200);
+  }
+  playUnlock() {
+    this.play('unlock', 0.38, 1, 0.35, 500);
+  }
+  playExtractTick(progress: number) {
+    this.play('tick', 0.3, 0.8 + progress * 0.8, 0, 260);
+  }
+  playBankSuccess() {
+    this.play('bank', 0.32, 1, 0.25, 250);
+  }
+  playItemPickup() {
+    this.play('pickup', 0.28, 1, 0.1, 120);
+  }
+  playItemLocked() {
+    this.play('locked', 0.26, 1, 0.15, 150);
+  }
+  playCountdownBeep(isGo: boolean) {
+    this.play(isGo ? 'go' : 'beep', 0.36, 1, 0.3, 200);
+  }
+  playLapFanfare(isFinal: boolean) {
+    this.play(isFinal ? 'finalLap' : 'lap', 0.32, 1, 0.3, 400);
+  }
+  playVictoryFanfare() {
+    this.play('unlock', 0.4, 0.94, 0.4, 500);
+    this.play('cheer', 0.4, 1, 0.3, 900);
   }
 }

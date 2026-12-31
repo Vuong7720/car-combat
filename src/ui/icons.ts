@@ -1,3 +1,5 @@
+import { audioPrefs } from '../audio/prefs';
+
 /** Line icons drawn on a 24×24 grid. They inherit the text colour and size of their parent. */
 const PATHS = {
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/>',
@@ -6,6 +8,7 @@ const PATHS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   sound: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 010 6M18 6.5a7.8 7.8 0 010 11"/>',
   mute: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
+  note: '<path d="M9 17.500V5l10-2v12.500"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/>',
   fullscreen: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   restart: '<path d="M5 12a7 7 0 107-7H7"/><path d="M10 1.8L6.8 5 10 8.2"/>',
   flag: '<path d="M5 21V4M5 4h14l-3 4.5L19 13H5"/>',
@@ -45,6 +48,9 @@ export function icon(name: IconName): string {
   return `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">${PATHS[name]}</svg>`;
 }
 
+export const musicButton = (className: string) =>
+  `<button type="button" data-music-toggle class="${className}">${musicLabel()}</button>`;
+export const musicLabel = () => `${icon('note')}Nhạc: ${audioPrefs.music ? 'Bật' : 'Tắt'}`;
 export const muteLabel = (muted: boolean) => `${icon(muted ? 'mute' : 'sound')}Âm thanh: ${muted ? 'Tắt' : 'Bật'}`;
 export const qualityLabel = (quality: 'high' | 'smooth') => `${icon('sliders')}Đồ họa: ${quality === 'high' ? 'Cao' : 'Mượt'}`;
 

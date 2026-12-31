@@ -360,6 +360,31 @@ export class MatchManager {
     });
   }
 
+  /** How loud something at this spot is to the player, 0..1. */
+  private loudness(x: number, z: number): number {
+    if (!this.player) return 0.5;
+    return 1 / (1 + Math.pow(Math.hypot(x - this.player.x, z - this.player.z) / 30, 2));
+  }
+
+  private updateDrivingSound(nitro: boolean) {
+    const p = this.player;
+    if (!p.alive) {
+      this.audio.stopDriving();
+      return;
+    }
+    const speed = Math.hypot(p.vx, p.vz);
+    const sideways = speed > 6 ? Math.abs(Math.sin(Math.atan2(p.vx, p.vz) - p.yaw)) : 0;
+    this.audio.updateDriving({
+      speed,
+      topSpeed: 34,
+      throttle: Math.min(1, Math.hypot(p.input.moveX, p.input.moveZ)),
+      boost: nitro && p.nitro > 2,
+      slip: Math.max(0, sideways - 0.25) * 0.8,
+      scraping: false,
+      airborne: p.y > 0.5,
+    });
+  }
+
   receiveSnapshot(snap: NetSnapshot) {
     this.latestSnapshot = snap;
   }
@@ -367,6 +392,7 @@ export class MatchManager {
   receiveFx(ev: NetFxEvent, hud: HUDController) {
     if (ev.fx === 'explosion') {
       this.particles.emitBlast(ev.x, ev.y, ev.z, ev.color, ev.scale * 0.55);
+      this.audio.playExplosion(this.loudness(ev.x, ev.z));
       if (this.player && Math.hypot(ev.x - this.player.x, ev.z - this.player.z) < 25) {
         this.addShake(0.42);
       }
@@ -642,7 +668,7 @@ export class MatchManager {
 
     if (this.timeRemaining <= 0) {
       this.finished = true;
-      this.audio.updateEngine(false, 0, false);
+      this.audio.stopDriving();
       this.net?.hostBroadcastMatchEnd();
       onMatchEnd();
       return;
@@ -822,6 +848,7 @@ export class MatchManager {
         if (Math.hypot(x - this.player.x, z - this.player.z) < 22) {
           this.addShake(0.45);
         }
+        this.audio.playExplosion(this.loudness(x, z));
       },
       onMuzzleFlash: (x, y, z, yaw, color, scale) => {
         this.particles.emitMuzzleFlash(x, y, z, yaw, color, scale);
@@ -834,7 +861,6 @@ export class MatchManager {
         if (kind === 'shoot_bullet') this.audio.playBullet();
         else if (kind === 'shoot_laser') this.audio.playLaser();
         else if (kind === 'shoot_mortar') this.audio.playMortar();
-        else if (kind === 'explosion') this.audio.playExplosion();
         else if (kind === 'saw') this.audio.playSaw();
       },
     });
@@ -951,8 +977,7 @@ export class MatchManager {
     this.particles.update(dt);
     this.floatingUI.update(dt, this.elapsed, this.cars, this.player, mostWantedId);
 
-    const pSpd = Math.hypot(this.player.vx, this.player.vz);
-    this.audio.updateEngine(this.player.alive, pSpd, this.player.input.nitro);
+    this.updateDrivingSound(this.player.input.nitro);
 
     const sorted = [...this.cars].sort((a, b) => b.score - a.score || b.kills - a.kills);
     const leader = sorted[0];
@@ -1179,8 +1204,7 @@ export class MatchManager {
       this.particles.update(dt);
       this.floatingUI.update(dt, this.elapsed, this.cars, this.player, snap.mw);
 
-      const pSpd = Math.hypot(this.player.vx, this.player.vz);
-      this.audio.updateEngine(this.player.alive, pSpd, this.player.isUsingNitro);
+      this.updateDrivingSound(this.player.isUsingNitro);
 
       const sorted = [...this.cars].sort((a, b) => b.score - a.score || b.kills - a.kills);
       const leader = sorted[0];

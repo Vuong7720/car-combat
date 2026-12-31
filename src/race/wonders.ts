@@ -38,9 +38,15 @@ export interface GlowSpot {
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
+/** How often a bark photograph repeats around a limb. */
+function withGirth(geo: THREE.BufferGeometry, radius: number): THREE.BufferGeometry {
+  const n = Math.max(1, Math.round((radius * 6.28) / 11));
+  return geo.setAttribute('aGirth', new THREE.Float32BufferAttribute(new Array(geo.attributes.position.count).fill(n), 1));
+}
+
 /** Limb whose `uv.x` is in metres, for the bark shader. */
-function barkLimb(points: THREE.Vector3[], r0: number, r1: number, sides: number): THREE.BufferGeometry {
-  const geo = limb(points, r0, r1, sides, 6, 0);
+function barkLimb(points: THREE.Vector3[], r0: number, r1: number, sides: number, perPoint = 6): THREE.BufferGeometry {
+  const geo = limb(points, r0, r1, sides, perPoint, 0);
   // Knots and swellings along the limb
   const p = geo.attributes.position;
   const n = geo.attributes.normal;
@@ -53,7 +59,7 @@ function barkLimb(points: THREE.Vector3[], r0: number, r1: number, sides: number
   const uv = geo.attributes.uv;
   const phase = points[0].x * 1.7 + points[0].z * 3.1;
   for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * length + phase);
-  return geo;
+  return withGirth(geo, r0);
 }
 
 export function createGlowPoints(spots: GlowSpot[]): { points: THREE.Points; material: THREE.ShaderMaterial } {
@@ -75,6 +81,17 @@ export function createGlowPoints(spots: GlowSpot[]): { points: THREE.Points; mat
 // ---------------------------------------------------------------------------------------------
 
 /** Where the World Tree stands: on the island hill inside the lap. */
+/** Bones of the World Tree, from which its high-detail version grows. */
+export interface TreePlan {
+  foot: THREE.Vector3;
+  height: number;
+  top: THREE.Vector2;
+  boughs: { points: THREE.Vector3[]; radius: number; limbs: THREE.Vector3[][] }[];
+  roots: THREE.Vector3[][];
+  /** Places on the boughs where water may fall without crossing the road. */
+  springs: { from: THREE.Vector3; dir: THREE.Vector3; ground: number }[];
+}
+
 export const WORLD_TREE = { x: 90, z: 48, clear: 38 };
 
 /** One bough-end of foliage: a dark core wrapped in outward-facing leaves. */
@@ -152,7 +169,7 @@ function buildTrunk(height: number, top: THREE.Vector2): THREE.BufferGeometry {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  return g;
+  return withGirth(g, 11.5);
 }
 
 function buildFloatingIsland(radius: number, seed: number): { geo: THREE.BufferGeometry; topAt: (x: number, z: number) => number } {
@@ -228,6 +245,7 @@ export function addBayWonders({ group, track, rand, heightAt }: Site, terrainMat
     dummy.updateMatrix();
     clouds.push(dummy.matrix.clone());
   };
+  const plan: TreePlan = { foot: V(cx, base, cz), height, top, boughs: [], roots: [], springs: [] };
   const boughs = 11;
   for (let i = 0; i < boughs; i++) {
     const a = (i / boughs) * Math.PI * 2 + rand() * 0.3;
@@ -240,7 +258,16 @@ export function addBayWonders({ group, track, rand, heightAt }: Site, terrainMat
       from.y + rise * Math.sin(t * 2.1) + Math.sin(t * 9 + i) * 2.5,
       from.z + Math.sin(a + t * 0.25) * reach * t
     );
-    wood.push(barkLimb([at(0), at(0.25), at(0.5), at(0.75), at(1)], 6.2 - tier, 1.3, 10));
+    const points = [at(0), at(0.25), at(0.5), at(0.75), at(1)];
+    const limbs: THREE.Vector3[][] = [];
+    wood.push(barkLimb(points, 6.2 - tier, 1.3, 10));
+    plan.boughs.push({ points, radius: 6.2 - tier, limbs });
+    if (tier < 2) {
+      const from = at((plan.springs.length % 2 ? 62 : 27) / reach);
+      const dir = V(Math.cos(a), 0, Math.sin(a));
+      const { dist, sample } = track.distanceToTrack(from.x + dir.x * 8, from.z + dir.z * 8);
+      if (dist > sample.halfWidth + 12) plan.springs.push({ from, dir, ground: heightAt(from.x + dir.x * 8, from.z + dir.z * 8) });
+    }
     addCloud(at(1), 19 + rand() * 7);
     addCloud(at(0.72).add(V(0, 8, 0)), 20 + rand() * 6);
     for (const [t, turn] of [[0.45, 0.85], [0.55, -0.8], [0.8, 0.6], [0.78, -0.6]]) {
@@ -248,7 +275,9 @@ export function addBayWonders({ group, track, rand, heightAt }: Site, terrainMat
       const len = 24 + rand() * 20;
       const dir = a + turn + (rand() - 0.5) * 0.3;
       const end = V(s.x + Math.cos(dir) * len, s.y + 10 + rand() * 12, s.z + Math.sin(dir) * len);
-      wood.push(barkLimb([s, s.clone().lerp(end, 0.5).add(V(0, 3.5, 0)), end], 2.3, 0.6, 6));
+      const limbPoints = [s, s.clone().lerp(end, 0.5).add(V(0, 3.5, 0)), end];
+      limbs.push(limbPoints);
+      wood.push(barkLimb(limbPoints, 2.3, 0.6, 6));
       addCloud(end, 15 + rand() * 8);
       // Lantern fruit hanging on long threads
       for (let k = 0; k < 2; k++) {
@@ -266,6 +295,7 @@ export function addBayWonders({ group, track, rand, heightAt }: Site, terrainMat
   const crown = new THREE.InstancedMesh(buildLeafCloud(rand), leafMat, clouds.length);
   clouds.forEach((m, i) => crown.setMatrixAt(i, m));
   crown.computeBoundingSphere();
+  crown.userData.hd = 'crown';
   group.add(crown);
 
   // Roots snaking over the ground, stopping short of the road
@@ -280,9 +310,14 @@ export function addBayWonders({ group, track, rand, heightAt }: Site, terrainMat
       const hump = Math.max(0, Math.sin(r * 0.16 + i)) * 4 * (1 - r / 90);
       pts.push(V(x, heightAt(x, z) + hump + (r < 20 ? 7 : 0.4) - Math.max(0, r - 64) * 0.18, z));
     }
-    if (pts.length > 3) wood.push(barkLimb(pts, 5.4, 0.9, 9));
+    if (pts.length > 3) {
+      plan.roots.push(pts);
+      wood.push(barkLimb(pts, 5.4, 0.9, 9));
+    }
   }
   const bark = new THREE.Mesh(mergeGeometries(wood), barkMat);
+  bark.userData.hd = 'bark';
+  bark.userData.tree = plan;
   group.add(bark);
 
   // Two roots vault the road, so the lap passes under the tree's own gateway
@@ -296,7 +331,7 @@ export function addBayWonders({ group, track, rand, heightAt }: Site, terrainMat
     foot.y = heightAt(foot.x, foot.z) - 4;
     const landing = at(-hw - 10, clear * 0.5, 6);
     const rise = at(hw + 24, clear * 0.75, -5);
-    return barkLimb([from, from.clone().lerp(rise, 0.5).setY(Math.max(from.y, rise.y) + 3), rise, at(hw * 0.3, clear + 5, -1), at(-hw * 0.65, clear + 1, 3), landing, foot], r0, r0 * 0.5, 12);
+    return barkLimb([from, from.clone().lerp(rise, 0.5).setY(Math.max(from.y, rise.y) + 3), rise, at(hw * 0.3, clear + 5, -1), at(-hw * 0.65, clear + 1, 3), landing, foot], r0, r0 * 0.5, 22, 16);
   };
   const arches = new THREE.Mesh(
     mergeGeometries([
@@ -306,6 +341,7 @@ export function addBayWonders({ group, track, rand, heightAt }: Site, terrainMat
     barkMat
   );
   arches.castShadow = true;
+  arches.userData.hd = 'bark';
   group.add(arches);
 
   // Islands adrift above the sea, spilling water back into it
@@ -351,14 +387,17 @@ export function addBayWonders({ group, track, rand, heightAt }: Site, terrainMat
       });
     }
   });
-  group.add(new THREE.Mesh(mergeGeometries(rocks), terrainMat));
+  const islands = new THREE.Mesh(mergeGeometries(rocks), terrainMat);
+  islands.userData.hd = 'terrain';
+  group.add(islands);
   const water = new THREE.Mesh(mergeGeometries(falls), fallMat);
   water.renderOrder = 11; // over the sky, which is drawn after the solid scenery
   group.add(water);
-  for (const [geo, list] of [[buildUmbrellaPine(), pines], [buildCypress(), cypresses]] as const) {
+  for (const [geo, list, role] of [[buildUmbrellaPine(), pines, 'pine'], [buildCypress(), cypresses, 'cypress']] as const) {
     const inst = new THREE.InstancedMesh(geo, treeMat, list.length);
     list.forEach((m, i) => inst.setMatrixAt(i, m));
     inst.computeBoundingSphere();
+    inst.userData.hd = role;
     group.add(inst);
   }
 

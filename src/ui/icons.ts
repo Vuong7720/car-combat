@@ -1,3 +1,4 @@
+import type { GraphicsQuality } from '../scene/lighting';
 import type { TimeOfDay } from '../race/shaders/mood';
 import { audioPrefs } from '../audio/prefs';
 
@@ -64,7 +65,7 @@ export const musicButton = (className: string) =>
   `<button type="button" data-music-toggle class="${className}">${musicLabel()}</button>`;
 export const musicLabel = () => `${icon('note')}Nhạc: ${audioPrefs.music ? 'Bật' : 'Tắt'}`;
 export const muteLabel = (muted: boolean) => `${icon(muted ? 'mute' : 'sound')}Âm thanh: ${muted ? 'Tắt' : 'Bật'}`;
-export const qualityLabel = (quality: 'high' | 'smooth') => `${icon('sliders')}Đồ họa: ${quality === 'high' ? 'Cao' : 'Mượt'}`;
+export const qualityLabel = (quality: GraphicsQuality) => `${icon('sliders')}Đồ họa: ${{ ultra: 'Điện ảnh', high: 'Cao', smooth: 'Mượt' }[quality]}`;
 
 /** Player names come from other people over the network, so never trust them as markup. */
 export function escapeHtml(text: string): string {

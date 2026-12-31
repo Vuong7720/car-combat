@@ -104,12 +104,13 @@ export function createPetalMaterial(center: THREE.Vector3, reach: number): THREE
 }
 
 /** Falling water on a ribbon: \`uv.y\` runs from 1 at the lip to 0 at the foot. */
-export function createWaterfallMaterial(): THREE.ShaderMaterial {
+/** `mist` 0..1: how far the water has turned to spray by the time it lands. */
+export function createWaterfallMaterial(mist = 0): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 } },
+    uniforms: { ...SKY_UNIFORMS, uTime: { value: 0 }, uMist: { value: mist } },
     vertexShader: /* glsl */ `
       varying vec3 vWp;
       varying vec2 vUv;
@@ -121,6 +122,7 @@ export function createWaterfallMaterial(): THREE.ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uMist;
       varying vec3 vWp;
       varying vec2 vUv;
       ${DUSK_COMMON}
@@ -131,6 +133,7 @@ export function createWaterfallMaterial(): THREE.ShaderMaterial {
         float edge = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
         float a = edge * smoothstep(0.18 + fall * 0.22, 0.75, n + 0.18) * (1.0 - fall * 0.35);
         vec3 col = mix(vec3(0.70, 0.76, 0.84), vec3(1.05, 0.94, 0.82), n) * uWhite + vec3(0.02, 0.10, 0.16) * n * uNight;
+        a = mix(a, edge * (0.25 + 0.5 * n), uMist * smoothstep(0.05, 0.7, fall)) * (1.0 - uMist * smoothstep(0.1, 1.0, fall));
         gl_FragColor = vec4(applyHaze(col, vWp), a * 0.92);
       }
     `,

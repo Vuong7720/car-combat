@@ -1,3 +1,4 @@
+import type { GraphicsQuality } from '../scene/lighting';
 import * as THREE from 'three';
 import { ARENA, BOUNTY, OVERDRIVE, POWERUP_INFO, UpgradeOption } from '../config/constants';
 import { ActiveExtractionZone } from '../game/powerups';
@@ -33,8 +34,8 @@ export function createHUD(
   onRestart: () => void,
   onBackToMenu: () => void,
   onExitGame: () => void,
-  onToggleQuality: () => 'high' | 'smooth',
-  initialQuality: 'high' | 'smooth',
+  onToggleQuality: () => GraphicsQuality,
+  initialQuality: GraphicsQuality,
   isTouch = false
 ): HUDController {
   const showInstallBtn = !isStandalonePWA();

@@ -11,7 +11,7 @@ import { buildChibiCar, ChibiCarRig, preloadVehicleModels } from './models/chibi
 import { createArenaProps } from './models/props';
 import { createArena } from './scene/arena';
 import { FloatingUISystem } from './scene/floatingUI';
-import { initSceneGraphics } from './scene/lighting';
+import { GraphicsQuality, initSceneGraphics, nextQuality } from './scene/lighting';
 import { ParticleSystem } from './scene/particles';
 import { assistSteer } from './race/steerAssist';
 import { touchSettings } from './ui/touchSettings';
@@ -186,6 +186,21 @@ document.getElementById('btn-force-landscape')?.addEventListener('click', () => 
 
 // 3D Preview Car on Center Podium in Menu
 let previewRig: ChibiCarRig | null = null;
+/** Photographed scenery and its film look, wherever a track that has them is on screen. */
+function syncDetail(onTrack: boolean) {
+  const wanted = gfx.getQuality() === 'ultra';
+  if (!onTrack) return gfx.setCinematic(false);
+  raceManager
+    .setDetail(wanted)
+    .catch(() => {})
+    .finally(() => gfx.setCinematic(raceManager.detailed && raceManager.worldGroup.visible));
+}
+
+function changeQuality(next: GraphicsQuality) {
+  gfx.setQuality(next);
+  syncDetail(raceManager.worldGroup.visible);
+}
+
 let previewSkater: SkaterModel | null = null;
 
 function clearPreview() {
@@ -236,6 +251,7 @@ function setWorldVisibility(world: SceneEnvironmentMode) {
   props.group.visible = !isRaceWorld;
   raceManager.setVisible(isRaceWorld);
   gfx.setEnvironmentMode(world);
+  syncDetail(world !== 'battle');
   particles.clear();
   particles.setMood(world === 'race_neon' ? 'night' : world === 'race_alpine' ? 'snow' : 'dusk');
 }
@@ -466,8 +482,8 @@ function renderCurrentStartMenu() {
       onToggleMute: () => audio.toggleMute(),
       isMuted: () => audio.isMuted(),
       onToggleQuality: () => {
-        const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
-        gfx.setQuality(next);
+        const next = nextQuality(gfx.getQuality());
+        changeQuality(next);
         return next;
       },
       getQuality: () => gfx.getQuality(),
@@ -546,8 +562,8 @@ function startRaceGame(start = () => raceManager.startRace(selectedCar, playerNa
     },
     onExitGame: () => exitGame(),
     onToggleQuality: () => {
-      const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
-      gfx.setQuality(next);
+      const next = nextQuality(gfx.getQuality());
+      changeQuality(next);
       return next;
     },
     initialQuality: gfx.getQuality(),
@@ -593,6 +609,7 @@ function startSkate(endless: boolean) {
 function setTrackHour(time: TimeOfDay) {
   const world = TRACK_WORLDS[selectedTrack];
   gfx.setEnvironmentMode(world, time);
+  syncDetail(true);
   raceManager.setHour(time);
   particles.setMood(time === 'night' ? 'night' : world === 'race_alpine' ? 'snow' : 'dusk');
 }
@@ -688,8 +705,8 @@ function prepareMatchHUD() {
     },
     () => exitGame(),
     () => {
-      const next = gfx.getQuality() === 'high' ? 'smooth' : 'high';
-      gfx.setQuality(next);
+      const next = nextQuality(gfx.getQuality());
+      changeQuality(next);
       return next;
     },
     gfx.getQuality(),

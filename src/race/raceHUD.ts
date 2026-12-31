@@ -1,3 +1,4 @@
+import type { GraphicsQuality } from '../scene/lighting';
 import { RACE_CONFIG, RACE_ITEMS, RACE_TRACKS } from './raceConstants';
 import { RaceTrackSpline } from './trackSpline';
 import { RaceCarEntity, RaceTrackId } from './raceTypes';
@@ -46,8 +47,8 @@ export function createRaceHUD(
     onRestart: () => void;
     onBackToMenu: () => void;
     onExitGame: () => void;
-    onToggleQuality: () => 'high' | 'smooth';
-    initialQuality: 'high' | 'smooth';
+    onToggleQuality: () => GraphicsQuality;
+    initialQuality: GraphicsQuality;
     isTouch: boolean;
     room: RoomSeat;
   }

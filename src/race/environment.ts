@@ -383,9 +383,14 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
   terrainGeo.setAttribute('aRoad', new THREE.BufferAttribute(roadDist, 1));
   terrainGeo.computeVertexNormals();
   const terrainMat = createDuskTerrainMaterial();
-  group.add(new THREE.Mesh(terrainGeo, terrainMat));
+  const land = (geo: THREE.BufferGeometry, role = 'terrain') => {
+    const mesh = new THREE.Mesh(geo, terrainMat);
+    mesh.userData.hd = role;
+    return mesh;
+  };
+  group.add(land(terrainGeo));
   const hillGeo = buildTunnelHill(track);
-  if (hillGeo) group.add(new THREE.Mesh(hillGeo, terrainMat));
+  if (hillGeo) group.add(land(hillGeo));
 
   // 3. Sea, tinted by the terrain height grid it covers
   const depthTex = new THREE.DataTexture(seabed, segs + 1, segs + 1, THREE.RedFormat, THREE.HalfFloatType);
@@ -402,7 +407,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
   for (const [x, z, sx, sy, sz, ry] of [
     [-560, -420, 95, 62, 60, 0.4], [-650, 120, 70, 88, 50, 1.2], [520, 380, 85, 70, 55, 0.2], [210, 620, 120, 58, 60, 0.1], [610, -120, 60, 76, 80, 0.8],
   ]) {
-    const isle = new THREE.Mesh(isleGeo, terrainMat);
+    const isle = land(isleGeo, 'isle');
     isle.position.set(x, -6, z);
     isle.scale.set(sx, sy, sz);
     isle.rotation.y = ry;
@@ -441,6 +446,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
       inst.setMatrixAt(i, dummy.matrix);
     });
     inst.computeBoundingSphere();
+    inst.userData.hd = 'house';
     group.add(inst);
   });
   const clearOfBuildings = (x: number, z: number, r: number) =>
@@ -453,17 +459,17 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
   const stoneMat = createDuskPropMaterial(0, 0);
   const on = { track, rand, heightAt };
   const palms = scatterAlongTrack({
-    ...on, castShadow: true, geo: buildPalm(), mat: palmMat, count: 170, reach: 60, sink: 0.1, tilt: 0.12,
+    ...on, hd: 'palm', castShadow: true, geo: buildPalm(), mat: palmMat, count: 170, reach: 60, sink: 0.1, tilt: 0.12,
     accept: (p) => p.dist > p.hw + 8.5 && p.y > 1.1 && p.y < 12 && p.slope < 0.7 && p.sample.zone !== 'hills' && clearOfBuildings(p.x, p.z, 8),
     scale: () => 0.85 + rand() * 0.45,
   });
   const pines = scatterAlongTrack({
-    ...on, castShadow: true, geo: buildUmbrellaPine(), mat: treeMat, count: 130, reach: 115, sink: 0.1, tilt: 0.08,
+    ...on, hd: 'pine', castShadow: true, geo: buildUmbrellaPine(), mat: treeMat, count: 130, reach: 115, sink: 0.1, tilt: 0.08,
     accept: (p) => p.dist > p.hw + 11 && p.y > 4 && p.slope < 0.9 && p.sample.zone !== 'beach' && clearOfBuildings(p.x, p.z, 9) && valueNoise(p.x * 0.025, p.z * 0.025) > 0.4,
     scale: () => 0.9 + rand() * 0.7,
   });
   const cypresses = scatterAlongTrack({
-    ...on, castShadow: true, geo: buildCypress(), mat: treeMat, count: 210, reach: 130, sink: 0.05, tilt: 0.05,
+    ...on, hd: 'cypress', castShadow: true, geo: buildCypress(), mat: treeMat, count: 210, reach: 130, sink: 0.05, tilt: 0.05,
     accept: (p) => p.dist > p.hw + 9 && p.y > 4 && p.slope < 1.0 && p.sample.zone !== 'beach' && clearOfBuildings(p.x, p.z, 7) && valueNoise(p.x * 0.03 + 50, p.z * 0.03) > 0.45,
     scale: () => 0.75 + rand() * 0.75,
   });
@@ -471,18 +477,18 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
   group.add(
     palms, pines, cypresses,
     scatterAlongTrack({
-      ...on, geo: foliageBlob(0, 0.5, 0, 1.3, 1.0, 1.2, 1, rgb(0.1, 0.13, 0.055), rgb(0.33, 0.37, 0.155)), mat: treeMat,
+      ...on, hd: 'bush', geo: foliageBlob(0, 0.5, 0, 1.3, 1.0, 1.2, 1, rgb(0.1, 0.13, 0.055), rgb(0.33, 0.37, 0.155)), mat: treeMat,
       count: 420, reach: 85, sink: 0.15, tilt: 0.3,
       accept: (p) => p.dist > p.hw + 5.5 && p.y > 3 && p.slope < 1.1 && clearOfBuildings(p.x, p.z, 7),
       scale: () => 0.55 + rand() * 1.1,
     }),
     scatterAlongTrack({
-      ...on, far: 130, geo: buildGrassClump(), mat: grassMat, count: 1500, reach: 38, sink: 0.05, tilt: 0.2,
+      ...on, hd: 'grass', far: 130, geo: buildGrassClump(), mat: grassMat, count: 1500, reach: 38, sink: 0.05, tilt: 0.2,
       accept: (p) => p.dist > p.hw + 4.2 && p.y > 2.2 && p.slope < 0.9 && !byGrandstand(p.x, p.z),
       scale: () => 0.8 + rand() * 0.9,
     }),
     scatterAlongTrack({
-      ...on, geo: buildBoulderGeometry(rgb(0.34, 0.285, 0.24), rgb(0.7, 0.62, 0.52)), mat: stoneMat, count: 230, reach: 95, sink: 0.3, tilt: 0.9,
+      ...on, hd: 'rock', geo: buildBoulderGeometry(rgb(0.34, 0.285, 0.24), rgb(0.7, 0.62, 0.52)), mat: stoneMat, count: 230, reach: 95, sink: 0.3, tilt: 0.9,
       accept: (p) => p.dist > p.hw + 7.5 && p.y > -1.2 && p.slope < 1.7 && !byGrandstand(p.x, p.z),
       scale: () => 0.6 + Math.pow(rand(), 3) * 3.6,
     })
@@ -496,7 +502,7 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
   // 8. Lighthouse on its own rock
   const lighthouse = new THREE.Group();
   lighthouse.position.set(140, 0, 140);
-  const rock = new THREE.Mesh(isleGeo, terrainMat);
+  const rock = land(isleGeo, 'isle');
   rock.scale.set(21, 13, 18);
   rock.position.y = -2;
   const tower = new THREE.Mesh(

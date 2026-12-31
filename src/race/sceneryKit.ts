@@ -134,6 +134,8 @@ export interface ScatterOptions {
   sink: number;
   tilt: number;
   castShadow?: boolean;
+  /** Name of the high-detail stand-in, see hdBay. */
+  hd?: string;
   /** Beyond this many metres from the camera a patch is not drawn at all. */
   far?: number;
 }
@@ -193,6 +195,7 @@ export function scatterAlongTrack(o: ScatterOptions): THREE.Group {
     inst.computeBoundingSphere();
     inst.castShadow = o.castShadow ?? false;
     inst.userData.far = o.far ?? Infinity;
+    inst.userData.hd = o.hd;
     group.add(inst);
   }
   return group;

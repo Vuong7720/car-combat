@@ -927,6 +927,7 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   }
 
   mergeStatic(group);
+  roadMesh.userData.hd = 'road';
 
   const setStartLights = (litCount: number, isGo: boolean) => {
     for (let i = 0; i < startLightMats.length; i++) {

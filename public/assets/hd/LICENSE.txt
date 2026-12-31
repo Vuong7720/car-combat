@@ -1,0 +1,4 @@
+Surfaces, sky and plant scans from Poly Haven (https://polyhaven.com), released under CC0.
+cliff: marble_cliff_01, ground: aerial_grass_rock, path: grass_path_2, bark: bark_brown_02, asphalt: asphalt_02,
+tiles: clay_roof_tiles_02, plaster: white_rough_plaster, sky: kloppenheim_06_puresky,
+leaf_broad: island_tree_01, leaf_fine: tree_small_02, grass: grass_medium_01

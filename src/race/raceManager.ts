@@ -7,6 +7,8 @@ import { updateRaceAI } from './raceAI';
 import { RACE_CAR_SPECS, RACE_CONFIG, RACE_ITEMS } from './raceConstants';
 import { createAlpineEnvironment } from './alpineEnvironment';
 import { createNeonCanyonEnvironment } from './cyberEnvironment';
+import type { HdDress } from './hd/hdBay';
+import { loadHdTextures } from './hd/hdTextures';
 import { disposeGroupResources } from './disposeGroup';
 import { SKY_MATERIALS } from '../scene/lighting';
 import { moodFor, NATIVE_TIME, SkyKind, TimeOfDay } from './shaders/mood';
@@ -127,10 +129,37 @@ export class RaceManager {
     this.loadTrack('sunset_bay');
   }
 
+  private wantHd = false;
+  private dress: HdDress | null = null;
+
+  /** Photographed scenery, on the tracks that have it. Resolves once it is on screen. */
+  async setDetail(hd: boolean): Promise<void> {
+    this.wantHd = hd;
+    if (!hd) return this.undress();
+    if (this.dress || this.currentTrackId !== 'sunset_bay') return;
+    const [{ dressBay }, textures] = await Promise.all([import('./hd/hdBay'), loadHdTextures()]);
+    if (!this.wantHd || this.dress || this.currentTrackId !== 'sunset_bay') return;
+    this.dress = dressBay([this.envVisuals.group, this.trackVisuals.group], textures);
+    this.setHour(this.hour);
+  }
+
+  /** True while the photographed scenery is shown. */
+  get detailed(): boolean {
+    return this.dress !== null;
+  }
+
+  private undress() {
+    if (!this.dress) return;
+    this.dress.undress();
+    this.dress = null;
+    this.setHour(this.hour);
+  }
+
   loadTrack(trackId: RaceTrackId) {
     if (this.trackLoaded && this.currentTrackId === trackId) return;
 
     if (this.trackLoaded) {
+      this.undress();
       this.cleanupCars();
       this.worldGroup.remove(this.envVisuals.group);
       this.worldGroup.remove(this.trackVisuals.group);
@@ -167,6 +196,8 @@ export class RaceManager {
     this.worldGroup.add(this.trackVisuals.group);
     this.worldGroup.add(this.itemSystem.group);
     this.trackLoaded = true;
+    this.hour = NATIVE_TIME[trackId];
+    if (this.wantHd) void this.setDetail(true).catch(() => {});
   }
 
   setVisible(visible: boolean) {
@@ -205,11 +236,13 @@ export class RaceManager {
   }
 
   /** Dresses the track for an hour of the day; the lights themselves belong to the scene graphics. */
+  private hour: TimeOfDay = 'dusk';
   setHour(time: TimeOfDay) {
+    this.hour = time;
     const mood = moodFor(this.currentTrackId, time);
     const { sky, dayOnly, nightOnly } = this.envVisuals;
     sky.material =
-      mood === moodFor(this.currentTrackId, NATIVE_TIME[this.currentTrackId]) ? this.nativeSky : (this.otherSkies[mood.sky] ??= SKY_MATERIALS[mood.sky]());
+      mood === moodFor(this.currentTrackId, NATIVE_TIME[this.currentTrackId]) ? (this.dress?.sky ?? this.nativeSky) : (this.otherSkies[mood.sky] ??= SKY_MATERIALS[mood.sky]());
     for (const o of dayOnly) o.visible = mood.sky !== 'night';
     for (const o of nightOnly) o.visible = mood.uLamp > 0.3;
     if (mood.uNight > 0 && !this.nightLights) this.buildNightLights();
@@ -293,6 +326,7 @@ export class RaceManager {
   updateScenery(dt: number, camera: THREE.Camera) {
     const now = performance.now() * 0.001;
     this.envVisuals.update(dt, now, camera.position);
+    this.dress?.update(now);
     const sky = this.envVisuals.sky.material as THREE.ShaderMaterial;
     sky.uniforms.uTime.value = now;
     if (this.nightLights?.visible) {

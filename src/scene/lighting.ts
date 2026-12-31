@@ -1,13 +1,19 @@
 import * as THREE from 'three';
 import { createAlpineSkyMaterial } from '../race/shaders/alpineShaders';
 import { createDuskSkyMaterial } from '../race/shaders/duskShaders';
-import { applyMood, Mood, moodFor, NATIVE_TIME, SkyKind, TimeOfDay } from '../race/shaders/mood';
+import { applyMood, Mood, moodFor, SKY_UNIFORMS, NATIVE_TIME, SkyKind, TimeOfDay } from '../race/shaders/mood';
 import { createNightSkyMaterial } from '../race/shaders/nightShaders';
 import { RaceTrackId } from '../race/raceTypes';
+import { linkSunShadow } from '../race/hd/hdMaterials';
+import { CinematicFilter } from './cinematicFilter';
 import { createResolutionGovernor } from './resolutionGovernor';
 import { isTouchDevice } from '../utils/mobile';
 
-export type GraphicsQuality = 'high' | 'smooth';
+export type GraphicsQuality = 'ultra' | 'high' | 'smooth';
+
+/** Next setting when the graphics button is pressed. Phones have no photographed scenery. */
+export const nextQuality = (q: GraphicsQuality): GraphicsQuality =>
+  q === 'high' ? 'smooth' : q === 'smooth' ? (isTouchDevice() ? 'high' : 'ultra') : 'high';
 
 export const SKY_MATERIALS: Record<SkyKind, () => THREE.ShaderMaterial> = {
   dusk: createDuskSkyMaterial, night: createNightSkyMaterial, snow: createAlpineSkyMaterial,
@@ -61,6 +67,8 @@ export interface SceneGraphics {
   /** Renders the current view at high resolution. */
   capture: () => Promise<Blob | null>;
   setQuality: (quality: GraphicsQuality) => void;
+  /** Turns on the film look and the wide sun shadow that belong to photographed scenery. */
+  setCinematic: (on: boolean) => void;
   getQuality: () => GraphicsQuality;
   resize: () => void;
 }
@@ -187,7 +195,26 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     } else {
       sunLight.position.set(x - 58, 58, z - 74);
     }
+    // Tall trees far towards the low sun have to fit in as well
+    if (filter) sunLight.position.sub(sunLight.target.position).multiplyScalar(2.3).add(sunLight.target.position);
     sunLight.target.updateMatrixWorld();
+  };
+
+  let filter: CinematicFilter | null = null;
+  const setCinematic = (on: boolean) => {
+    if (on === (filter !== null)) return;
+    filter?.dispose();
+    filter = on ? new CinematicFilter(renderer) : null;
+    const cam = sunLight.shadow.camera;
+    const reach = on ? 105 : 64;
+    Object.assign(cam, { left: -reach, right: reach, top: reach, bottom: -reach, far: on ? 620 : 220 });
+    cam.updateProjectionMatrix();
+    governor.reset();
+  };
+  const draw = () => {
+    if (!filter) return renderer.render(scene, camera);
+    linkSunShadow(sunLight);
+    filter.render(scene, camera, SKY_UNIFORMS.uSunDir.value, SKY_UNIFORMS.uSunCol.value);
   };
 
   const governor = createResolutionGovernor();
@@ -196,7 +223,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     const h = window.innerHeight;
     // The race scenery is shaded per pixel, so it starts from a lower ceiling than the arena
     const maxPR =
-      envMode === 'battle' ? (quality === 'high' ? (isMobile ? 1.75 : 2) : isMobile ? 1.15 : 1.25) : quality === 'high' ? 1.5 : 1.0;
+      envMode === 'battle' ? (quality !== 'smooth' ? (isMobile ? 1.75 : 2) : isMobile ? 1.15 : 1.25) : quality !== 'smooth' ? 1.5 : 1.0;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPR) * governor.scale);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -210,15 +237,15 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
 
   const renderFrame = () => {
     if (governor.frame(performance.now())) applyResolution();
-    renderer.render(scene, camera);
+    draw();
   };
 
   const capture = () => {
     renderer.setPixelRatio(Math.min(2, 3840 / window.innerWidth));
-    renderer.render(scene, camera);
+    draw();
     const blob = new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
     applyResolution();
-    renderer.render(scene, camera);
+    draw();
     return blob;
   };
 
@@ -239,6 +266,7 @@ export function initSceneGraphics(canvas: HTMLCanvasElement): SceneGraphics {
     setHeadlight,
     capture,
     setQuality,
+    setCinematic,
     getQuality: () => quality,
     resize,
   };

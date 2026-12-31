@@ -1,3 +1,4 @@
+import type { GraphicsQuality } from '../scene/lighting';
 import { CAR_SPECS, CarTypeId } from '../config/constants';
 import { CarEntity } from '../game/types';
 import { LobbyPlayer, NetRole, RoomGame } from '../net/multiplayer';
@@ -58,8 +59,8 @@ export interface StartMenuCallbacks {
   onSetRoomGame: (game: RoomGame) => void;
   onToggleMute: () => boolean;
   isMuted: () => boolean;
-  onToggleQuality: () => 'high' | 'smooth';
-  getQuality: () => 'high' | 'smooth';
+  onToggleQuality: () => GraphicsQuality;
+  getQuality: () => GraphicsQuality;
   onToggleFullscreen: () => void;
   onExitGame: () => void;
 }

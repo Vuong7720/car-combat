@@ -232,7 +232,7 @@ export function createDuskSeaMaterial(depthMap: THREE.Texture, extent: number): 
 }
 
 /** Vertex-coloured instanced props. `translucency` lets low sun glow through leaves. */
-export function createDuskPropMaterial(sway: number, translucency: number): THREE.ShaderMaterial {
+export function createDuskPropMaterial(sway: number, translucency: number, lightModel = DUSK_COMMON): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: { uTime: { value: 0 }, uSway: { value: sway }, uTrans: { value: translucency } },
@@ -261,7 +261,7 @@ export function createDuskPropMaterial(sway: number, translucency: number): THRE
       varying vec3 vWp;
       varying vec3 vN;
       varying vec3 vCol;
-      ${DUSK_COMMON}
+      ${lightModel}
       void main() {
         vec3 N = normalize(vN);
         vec3 V = normalize(cameraPosition - vWp);

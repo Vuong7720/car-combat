@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loftBody } from '../models/carBody';
+import { TrackSample } from './raceTypes';
 import { RaceTrackSpline } from './trackSpline';
 import { buildBoulderGeometry, buildTunnelHill, paint, ridged, scatterAlongTrack, valueNoise } from './sceneryKit';
 import {
@@ -200,6 +201,62 @@ function buildHouses(): THREE.BufferGeometry[] {
     parts.forEach((p) => p.dispose());
     return merged;
   });
+}
+
+/** Two stands with a crowd, one on each side of the straight at `s0`. Returns the shared steel material. */
+export function addGrandstands(group: THREE.Group, s0: TrackSample, rand: () => number, canopy: string): THREE.MeshStandardMaterial {
+  const dummy = new THREE.Object3D();
+  const concrete = new THREE.MeshStandardMaterial({ color: '#b9b2a8', roughness: 0.9 });
+  const canvasMat = new THREE.MeshStandardMaterial({ color: canopy, roughness: 0.8, side: THREE.DoubleSide });
+  const steel = new THREE.MeshStandardMaterial({ color: '#59606b', roughness: 0.5, metalness: 0.6 });
+  const crowd: { m: THREE.Matrix4; c: THREE.Color }[] = [];
+  const clothes = ['#c8b8a0', '#8c3b32', '#31506b', '#d9d4c8', '#5c6b48', '#b98238', '#3c3f49', '#a9b7c2'];
+  for (const side of [-1, 1]) {
+    const stand = new THREE.Group();
+    const lat = side * (s0.halfWidth + 13);
+    stand.position.set(s0.pos.x + s0.right.x * lat, s0.pos.y - 0.4, s0.pos.z + s0.right.z * lat);
+    // Local +x points away from the road on both sides
+    stand.rotation.y = Math.atan2(-s0.right.z * side, s0.right.x * side);
+    stand.updateMatrix();
+    for (let t = 0; t < 6; t++) {
+      const h = 1.4 + t * 0.95;
+      const tier = new THREE.Mesh(new THREE.BoxGeometry(1.7, h + 5, 54), concrete);
+      tier.position.set(t * 1.7, (h - 5) / 2, 0);
+      tier.receiveShadow = true;
+      stand.add(tier);
+      for (let k = 0; k < 46; k++) {
+        if (rand() < 0.24) continue;
+        dummy.position.set(t * 1.7 + 0.1 + rand() * 0.3, h + 0.5, -26 + k * 1.15 + rand() * 0.4);
+        dummy.rotation.set(0, rand() * 0.8, 0);
+        dummy.scale.setScalar(0.85 + rand() * 0.3);
+        dummy.updateMatrix();
+        crowd.push({ m: stand.matrix.clone().multiply(dummy.matrix), c: new THREE.Color(clothes[Math.floor(rand() * clothes.length)]) });
+      }
+    }
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 56, 12, 1, true, -0.42, 0.84).rotateX(-Math.PI / 2), canvasMat);
+    roof.rotation.z = -0.12;
+    roof.position.set(4.6, -4.4, 0);
+    roof.castShadow = true;
+    stand.add(roof);
+    for (let k = -2; k <= 2; k++) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 13, 8), steel);
+      post.position.set(9.6, 4.6, k * 13);
+      stand.add(post);
+    }
+    group.add(stand);
+  }
+  const people = new THREE.InstancedMesh(
+    mergeParts([new THREE.CapsuleGeometry(0.24, 0.5, 2, 6), new THREE.SphereGeometry(0.17, 6, 5).translate(0, 0.66, 0)]),
+    new THREE.MeshStandardMaterial({ roughness: 0.9 }),
+    crowd.length
+  );
+  crowd.forEach((p, i) => {
+    people.setMatrixAt(i, p.m);
+    people.setColorAt(i, p.c);
+  });
+  people.computeBoundingSphere();
+  group.add(people);
+  return steel;
 }
 
 interface Sailer {
@@ -427,57 +484,8 @@ export function createSunsetBayEnvironment(track: RaceTrackSpline): RaceEnvironm
     })
   );
 
-  // 7. Grandstands on the start straight, with a crowd
-  const concrete = new THREE.MeshStandardMaterial({ color: '#b9b2a8', roughness: 0.9 });
-  const canvasMat = new THREE.MeshStandardMaterial({ color: '#efe6d8', roughness: 0.8, side: THREE.DoubleSide });
-  const steel = new THREE.MeshStandardMaterial({ color: '#59606b', roughness: 0.5, metalness: 0.6 });
-  const crowd: { m: THREE.Matrix4; c: THREE.Color }[] = [];
-  const clothes = ['#c8b8a0', '#8c3b32', '#31506b', '#d9d4c8', '#5c6b48', '#b98238', '#3c3f49', '#a9b7c2'];
-  for (const side of [-1, 1]) {
-    const stand = new THREE.Group();
-    const lat = side * (s0.halfWidth + 13);
-    stand.position.set(s0.pos.x + s0.right.x * lat, s0.pos.y - 0.4, s0.pos.z + s0.right.z * lat);
-    // Local +x points away from the road on both sides
-    stand.rotation.y = Math.atan2(-s0.right.z * side, s0.right.x * side);
-    stand.updateMatrix();
-    for (let t = 0; t < 6; t++) {
-      const h = 1.4 + t * 0.95;
-      const tier = new THREE.Mesh(new THREE.BoxGeometry(1.7, h + 5, 54), concrete);
-      tier.position.set(t * 1.7, (h - 5) / 2, 0);
-      tier.receiveShadow = true;
-      stand.add(tier);
-      for (let k = 0; k < 46; k++) {
-        if (rand() < 0.24) continue;
-        dummy.position.set(t * 1.7 + 0.1 + rand() * 0.3, h + 0.5, -26 + k * 1.15 + rand() * 0.4);
-        dummy.rotation.set(0, rand() * 0.8, 0);
-        dummy.scale.setScalar(0.85 + rand() * 0.3);
-        dummy.updateMatrix();
-        crowd.push({ m: stand.matrix.clone().multiply(dummy.matrix), c: new THREE.Color(clothes[Math.floor(rand() * clothes.length)]) });
-      }
-    }
-    const roof = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 56, 12, 1, true, -0.42, 0.84).rotateX(-Math.PI / 2), canvasMat);
-    roof.rotation.z = -0.12;
-    roof.position.set(4.6, -4.4, 0);
-    roof.castShadow = true;
-    stand.add(roof);
-    for (let k = -2; k <= 2; k++) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 13, 8), steel);
-      post.position.set(9.6, 4.6, k * 13);
-      stand.add(post);
-    }
-    group.add(stand);
-  }
-  const people = new THREE.InstancedMesh(
-    mergeParts([new THREE.CapsuleGeometry(0.24, 0.5, 2, 6), new THREE.SphereGeometry(0.17, 6, 5).translate(0, 0.66, 0)]),
-    new THREE.MeshStandardMaterial({ roughness: 0.9 }),
-    crowd.length
-  );
-  crowd.forEach((p, i) => {
-    people.setMatrixAt(i, p.m);
-    people.setColorAt(i, p.c);
-  });
-  people.computeBoundingSphere();
-  group.add(people);
+  // 7. Grandstands on the start straight
+  const steel = addGrandstands(group, s0, rand, '#efe6d8');
 
   // 8. Lighthouse on its own rock
   const lighthouse = new THREE.Group();

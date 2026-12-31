@@ -91,7 +91,11 @@ function buildTowerGeometries(): THREE.BufferGeometry[] {
 }
 
 /** Conifer with drooping, irregular branch tiers. */
-function buildPineGeometry(rand: () => number): THREE.BufferGeometry {
+export function buildPineGeometry(
+  rand: () => number,
+  tips = new THREE.Color(0.105, 0.185, 0.135),
+  core = new THREE.Color(0.05, 0.1, 0.085)
+): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   parts.push(
     paint(
@@ -118,7 +122,7 @@ function buildPineGeometry(rand: () => number): THREE.BufferGeometry {
     cone.translate(0, 1.7 + t * 1.02, 0);
     const flat = cone.toNonIndexed();
     flat.computeVertexNormals();
-    parts.push(paint(flat, new THREE.Color(0.105, 0.185, 0.135), new THREE.Color(0.05, 0.1, 0.085)));
+    parts.push(paint(flat, tips, core));
     cone.dispose();
   }
   parts.forEach((p) => p.deleteAttribute('uv'));

@@ -5,6 +5,7 @@ import { buildChibiCar } from '../models/chibiCars';
 import { ParticleSystem } from '../scene/particles';
 import { updateRaceAI } from './raceAI';
 import { RACE_CAR_SPECS, RACE_CONFIG, RACE_ITEMS } from './raceConstants';
+import { createAlpineEnvironment } from './alpineEnvironment';
 import { createNeonCanyonEnvironment } from './cyberEnvironment';
 import { disposeGroupResources } from './disposeGroup';
 import { createSunsetBayEnvironment, RaceEnvironmentVisuals } from './environment';
@@ -79,10 +80,11 @@ export class RaceManager {
     this.currentTrackId = trackId;
     this.track = new RaceTrackSpline(trackId, 560);
     this.trackVisuals = createRaceTrackVisuals(this.track);
-    this.envVisuals =
-      trackId === 'neon_canyon'
-        ? createNeonCanyonEnvironment(this.track)
-        : createSunsetBayEnvironment(this.track);
+    this.envVisuals = {
+      sunset_bay: createSunsetBayEnvironment,
+      neon_canyon: createNeonCanyonEnvironment,
+      frost_peak: createAlpineEnvironment,
+    }[trackId](this.track);
     this.itemSystem = new RaceItemSystem(this.track);
 
     this.worldGroup.add(this.envVisuals.group);

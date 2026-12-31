@@ -289,7 +289,7 @@ export function renderStartMenu(
                     `
                   ).join('')}
                 </div>
-                <div class="track-note">${RACE_CONFIG.TOTAL_LAPS} vòng, ${RACE_CONFIG.RACER_COUNT} tay đua. Đèo Tuyết Alpine sắp ra mắt.</div>
+                <div class="track-note">${RACE_CONFIG.TOTAL_LAPS} vòng, ${RACE_CONFIG.RACER_COUNT} tay đua.</div>
               `
               : `
                 <div class="panel weapon-info">

@@ -148,6 +148,35 @@ function createTunnelTextures(): { map: THREE.CanvasTexture; glow: THREE.CanvasT
   };
 }
 
+/** Ragged snow edge: solid at u = 0, broken up towards u = 1. Tiles along v. */
+function createSnowEdgeTexture(): THREE.CanvasTexture {
+  const [w, h] = [128, 512];
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(w, h);
+  const wave = (y: number) =>
+    0.44 + 0.13 * Math.sin((y / h) * Math.PI * 4) + 0.09 * Math.sin((y / h) * Math.PI * 10 + 1) + 0.06 * Math.sin((y / h) * Math.PI * 26 + 2);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const edge = (wave(y) - x / w) * 5 + (Math.random() - 0.5) * 0.9;
+      const i = (y * w + x) * 4;
+      const v = 232 + Math.random() * 18;
+      img.data[i] = v - 6;
+      img.data[i + 1] = v - 2;
+      img.data[i + 2] = v + 5;
+      img.data[i + 3] = Math.max(0, Math.min(1, edge)) * 240;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 function createKerbTexture(isCyber: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -502,6 +531,7 @@ function buildContinuousTunnelVault(track: RaceTrackSpline): THREE.BufferGeometr
 export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals {
   const group = new THREE.Group();
   const isCyber = track.trackId === 'neon_canyon';
+  const isSnow = track.trackId === 'frost_peak';
   const trackMeta = RACE_TRACKS[track.trackId];
   const boostMat = createBoostPadMaterial();
 
@@ -518,7 +548,7 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   const roadMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
     // Sun-bleached by day, near black and damp at night
-    color: isCyber ? '#ffffff' : new THREE.Color(3.5, 2.9, 2.35),
+    color: isCyber ? '#ffffff' : isSnow ? new THREE.Color(2.75, 2.45, 2.05) : new THREE.Color(3.5, 2.9, 2.35),
     roughnessMap: isCyber ? createWetRoughnessTexture() : null,
     roughness: isCyber ? 0.9 : 0.74,
     metalness: 0,
@@ -526,6 +556,32 @@ export function createRaceTrackVisuals(track: RaceTrackSpline): RaceTrackVisuals
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
   group.add(roadMesh);
+
+  if (isSnow) {
+    // Windblown snow creeping in from both edges
+    const snowTex = createSnowEdgeTexture();
+    const snowMat = new THREE.MeshStandardMaterial({
+      map: snowTex, transparent: true, depthWrite: false, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2,
+    });
+    for (const side of [-1, 1]) {
+      const wide = 4.2;
+      const strip = buildRibbonGeometry(
+        track,
+        (hw) => (side < 0 ? -hw : hw - wide),
+        (hw) => (side < 0 ? -hw + wide : hw),
+        0.035,
+        0.035,
+        0.03
+      );
+      if (side > 0) {
+        const uv = strip.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+      }
+      const mesh = new THREE.Mesh(strip, snowMat);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+  }
 
   // 2. Bold 3D Kerbs on both sides
   const kerbTex = createKerbTexture(isCyber);

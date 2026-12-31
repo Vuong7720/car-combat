@@ -9,6 +9,8 @@ export interface RaceTrackCatalogEntry {
   subtitle: string;
   lengthLabel: string;
   accentColor: string;
+  /** Lap times in seconds for gold, silver and bronze. */
+  medalLaps: [number, number, number];
 }
 
 export const RACE_TRACKS: Record<RaceTrackId, RaceTrackCatalogEntry> = {
@@ -20,6 +22,7 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackCatalogEntry> = {
     subtitle: '2,0 km, bờ biển',
     lengthLabel: '2,0 km',
     accentColor: '#ffbe0b',
+    medalLaps: [39, 42, 46],
   },
   neon_canyon: {
     id: 'neon_canyon',
@@ -29,6 +32,17 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackCatalogEntry> = {
     subtitle: '2,2 km, thành phố đêm',
     lengthLabel: '2,2 km',
     accentColor: '#00f5d4',
+    medalLaps: [40, 44, 50],
+  },
+  frost_peak: {
+    id: 'frost_peak',
+    name: 'Đèo Tuyết Alpine',
+    shortName: 'ĐÈO TUYẾT',
+    bannerTitle: 'ALPINE FROST PASS GP',
+    subtitle: '2,5 km, đèo tuyết',
+    lengthLabel: '2,5 km',
+    accentColor: '#8fd0f0',
+    medalLaps: [46, 50, 56],
   },
 };
 

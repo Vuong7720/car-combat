@@ -203,6 +203,7 @@ export class ParticleSystem {
     uShade: { value: new THREE.Color() },
   };
   private skids: SkidMarks;
+  private dustColor = '#cbb9a2';
 
   constructor(scene: THREE.Scene) {
     const touch = isTouchDevice();
@@ -249,10 +250,11 @@ export class ParticleSystem {
   }
 
   /** Match the light that smoke picks up to the scene around it. */
-  setMood(mood: 'dusk' | 'night') {
-    const night = mood === 'night';
-    this.uniforms.uLight.value.copy(displayColor(night ? '#b4c2dc' : '#fff0dc'));
-    this.uniforms.uShade.value.copy(displayColor(night ? '#39415c' : '#8d8291'));
+  setMood(mood: 'dusk' | 'night' | 'snow') {
+    const [light, shade] = { dusk: ['#fff0dc', '#8d8291'], night: ['#b4c2dc', '#39415c'], snow: ['#ffffff', '#9fb2cc'] }[mood];
+    this.uniforms.uLight.value.copy(displayColor(light));
+    this.uniforms.uShade.value.copy(displayColor(shade));
+    this.dustColor = mood === 'snow' ? '#f6faff' : '#cbb9a2';
   }
 
   clear() {
@@ -349,7 +351,7 @@ export class ParticleSystem {
   emitDust(x: number, y: number, z: number, count: number, vx = 0, vz = 0) {
     for (let i = this.count(count); i > 0; i--) {
       const a = Math.random() * 6.28;
-      const p = this.smokePuff(x + Math.cos(a), y + 0.2, z + Math.sin(a), rand(0.6, 1.1), 0.8, rand(2.2, 3.4), '#cbb9a2', 0.3);
+      const p = this.smokePuff(x + Math.cos(a), y + 0.2, z + Math.sin(a), rand(0.6, 1.1), 0.8, rand(2.2, 3.4), this.dustColor, 0.4);
       if (!p) return;
       p.vx = vx * 0.4 + Math.cos(a) * 4;
       p.vz = vz * 0.4 + Math.sin(a) * 4;

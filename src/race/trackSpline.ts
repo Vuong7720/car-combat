@@ -114,9 +114,66 @@ const NEON_CANYON_CONFIG: TrackLayoutConfig = {
   itemBoxRowsT: [0.09, 0.25, 0.43, 0.59, 0.75, 0.90],
 };
 
+/**
+ * Track 3: Alpine Frost Pass
+ * Climbs switchbacks to the pass, crosses a frozen lake on a high bridge and drops back to the village.
+ */
+const FROST_PEAK_CONFIG: TrackLayoutConfig = {
+  waypoints: [
+    // Village straight
+    { x: 0, y: 8.0, z: 110, halfWidth: 14.8, bankAngle: 0, zone: 'coastal' },
+    { x: 0, y: 8.0, z: -20, halfWidth: 14.8, bankAngle: 0, zone: 'coastal' },
+    { x: 14, y: 10.5, z: -130, halfWidth: 14.2, bankAngle: 0.08, zone: 'coastal' },
+
+    // Climb and switchbacks
+    { x: 78, y: 16.0, z: -218, halfWidth: 13.8, bankAngle: 0.14, zone: 'hills' },
+    { x: 175, y: 23.5, z: -240, halfWidth: 13.8, bankAngle: 0.12, zone: 'hills' },
+    { x: 262, y: 30.5, z: -188, halfWidth: 14.2, bankAngle: 0.16, zone: 'hills' },
+    { x: 258, y: 35.0, z: -100, halfWidth: 14.2, bankAngle: 0.14, zone: 'hills' },
+    { x: 172, y: 38.5, z: -62, halfWidth: 14.0, bankAngle: -0.06, zone: 'hills' },
+    { x: 122, y: 41.0, z: 14, halfWidth: 14.2, bankAngle: -0.14, zone: 'hills' },
+    { x: 172, y: 41.5, z: 92, halfWidth: 14.0, bankAngle: -0.12, zone: 'hills' },
+
+    // High bridge over the frozen lake
+    { x: 262, y: 37.0, z: 138, halfWidth: 13.4, bankAngle: 0.08, zone: 'bridge' },
+    { x: 288, y: 31.5, z: 228, halfWidth: 13.4, bankAngle: 0.12, zone: 'bridge' },
+    { x: 222, y: 26.0, z: 306, halfWidth: 13.4, bankAngle: 0.10, zone: 'bridge' },
+    { x: 112, y: 21.0, z: 326, halfWidth: 13.4, bankAngle: 0.05, zone: 'bridge' },
+
+    // Tunnel through the ridge
+    { x: 0, y: 17.0, z: 312, halfWidth: 13.8, bankAngle: 0.05, zone: 'tunnel' },
+    { x: -110, y: 14.0, z: 288, halfWidth: 13.8, bankAngle: 0.12, zone: 'tunnel' },
+    { x: -205, y: 11.5, z: 222, halfWidth: 14.0, bankAngle: 0.12, zone: 'tunnel' },
+
+    // Fast valley floor, ski jump and the run home
+    { x: -248, y: 10.0, z: 112, halfWidth: 15.0, bankAngle: 0.06, zone: 'beach' },
+    { x: -238, y: 10.0, z: 0, halfWidth: 15.0, bankAngle: 0.06, zone: 'beach' },
+    { x: -190, y: 13.0, z: -92, halfWidth: 14.6, bankAngle: 0.14, zone: 'beach' },
+    { x: -112, y: 14.0, z: -78, halfWidth: 14.4, bankAngle: 0.15, zone: 'beach' },
+    { x: -108, y: 11.0, z: 26, halfWidth: 14.4, bankAngle: -0.05, zone: 'coastal' },
+    { x: -104, y: 8.5, z: 132, halfWidth: 14.4, bankAngle: -0.10, zone: 'coastal' },
+    { x: -50, y: 8.0, z: 200, halfWidth: 14.6, bankAngle: 0.10, zone: 'coastal' },
+  ],
+  boostPads: [
+    { t: 0.05, lateralOffset: 0.0, length: 14, width: 6.2 },
+    { t: 0.19, lateralOffset: -0.2, length: 14, width: 6.0 },
+    { t: 0.31, lateralOffset: 0.15, length: 14, width: 6.0 },
+    { t: 0.45, lateralOffset: 0.0, length: 16, width: 6.4 },
+    { t: 0.62, lateralOffset: 0.0, length: 15, width: 6.2 },
+    { t: 0.74, lateralOffset: 0.0, length: 14, width: 6.4 },
+    { t: 0.92, lateralOffset: -0.15, length: 13, width: 6.0 },
+  ],
+  jumpRamps: [
+    { t: 0.51, lateralOffset: 0.28, length: 15, width: 7.0, launchVy: 11.5, boostSpeed: 4 },
+    { t: 0.775, lateralOffset: 0.0, length: 16, width: 9.0, launchVy: 13.4, boostSpeed: 5 },
+  ],
+  itemBoxRowsT: [0.08, 0.24, 0.40, 0.57, 0.71, 0.87],
+};
+
 export const TRACK_LAYOUTS: Record<RaceTrackId, TrackLayoutConfig> = {
   sunset_bay: SUNSET_BAY_CONFIG,
   neon_canyon: NEON_CANYON_CONFIG,
+  frost_peak: FROST_PEAK_CONFIG,
 };
 
 export class RaceTrackSpline {

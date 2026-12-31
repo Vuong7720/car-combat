@@ -147,6 +147,12 @@ function setPreviewCar(type: CarTypeId) {
   gfx.scene.add(previewRig.root);
 }
 
+const TRACK_WORLDS: Record<RaceTrackId, SceneEnvironmentMode> = {
+  sunset_bay: 'race_sunset',
+  neon_canyon: 'race_neon',
+  frost_peak: 'race_alpine',
+};
+
 function setWorldVisibility(world: SceneEnvironmentMode) {
   const isRaceWorld = world !== 'battle';
   arena.group.visible = !isRaceWorld;
@@ -154,7 +160,7 @@ function setWorldVisibility(world: SceneEnvironmentMode) {
   raceManager.setVisible(isRaceWorld);
   gfx.setEnvironmentMode(world);
   particles.clear();
-  particles.setMood(world === 'race_neon' ? 'night' : 'dusk');
+  particles.setMood(world === 'race_neon' ? 'night' : world === 'race_alpine' ? 'snow' : 'dusk');
 }
 
 function setPausedState(nextPaused: boolean) {
@@ -401,7 +407,7 @@ function startRaceGame() {
   hud = null;
   match.cleanup();
   raceManager.loadTrack(selectedTrack);
-  setWorldVisibility(selectedTrack === 'neon_canyon' ? 'race_neon' : 'race_sunset');
+  setWorldVisibility(TRACK_WORLDS[selectedTrack]);
   audio.setPaused(false);
   audio.setCrowd(0);
   audio.playMusic(selectedTrack);

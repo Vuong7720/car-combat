@@ -1,43 +1,24 @@
 import * as THREE from 'three';
 
-export function createCarDecalTexture(
-  numberStr: string,
-  baseColor: string,
-  accentColor: string
-): THREE.CanvasTexture {
-  const size = 256;
+/** Slanted race number on a transparent ground, for the car's flanks. */
+export function createRaceNumberTexture(numberStr: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = 256;
+  canvas.height = 184;
   const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = baseColor;
-  ctx.fillRect(0, 0, size, size);
-
-  // Twin racing stripes
-  ctx.fillStyle = accentColor;
-  ctx.fillRect(size * 0.37, 0, size * 0.1, size);
-  ctx.fillRect(size * 0.53, 0, size * 0.1, size);
-
-  // White circle badge
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(size / 2, size / 2, 58, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = '#182038';
-  ctx.lineWidth = 6;
-  ctx.stroke();
-
-  // Bold number
-  ctx.fillStyle = '#182038';
-  ctx.font = '700 65px "Barlow Condensed", "Segoe UI", sans-serif';
+  ctx.font = 'italic 700 190px "Barlow Condensed", "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(numberStr, size / 2, size / 2 + 3);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 14;
+  ctx.strokeStyle = '#0b0e13';
+  ctx.strokeText(numberStr, 124, 100, 230);
+  ctx.fillStyle = '#f3f1ea';
+  ctx.fillText(numberStr, 124, 100, 230);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 

@@ -229,7 +229,7 @@ export class RaceManager {
 
       const rig = buildChibiCar(entry.carType, entry.color, entry.accent, entry.numberStr);
       // Pure racing silhouette: hide battle weapon turret
-      rig.turretGroup.visible = false;
+      rig.setArmed(false);
       rig.root.position.copy(pos);
       rig.bodyGroup.rotation.y = yaw;
       this.worldGroup.add(rig.root);

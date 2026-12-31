@@ -1,3 +1,4 @@
+import { disposeGroupResources } from './race/disposeGroup';
 import * as THREE from 'three';
 import './style.css';
 import { CarTypeId } from './config/constants';
@@ -178,12 +179,13 @@ let previewRig: ChibiCarRig | null = null;
 function setPreviewCar(type: CarTypeId) {
   if (previewRig) {
     gfx.scene.remove(previewRig.root);
+    disposeGroupResources(previewRig.root);
   }
   const { color, accent } = carColors(type);
   previewRig = buildChibiCar(type, color, accent, '01');
-  previewRig.turretGroup.visible = playMode === 'battle';
+  previewRig.setArmed(playMode === 'battle');
   previewRig.root.position.set(0, 0, 0);
-  previewRig.root.scale.setScalar(1.38);
+  previewRig.root.scale.setScalar({ buggy: 1.38, rc: 1.32, tank: 1.24, monster: 1.08 }[type]);
   gfx.scene.add(previewRig.root);
 }
 
@@ -285,7 +287,7 @@ function renderCurrentStartMenu() {
     {
       onSelectPlayMode: (nextPlayMode) => {
         playMode = nextPlayMode;
-        if (previewRig) previewRig.turretGroup.visible = playMode === 'battle';
+        if (previewRig) previewRig.setArmed(playMode === 'battle');
         renderCurrentStartMenu();
       },
       onSelectTrack: (trackId) => {
@@ -398,7 +400,7 @@ function renderCurrentStartMenu() {
       onSetRoomGame: (game: RoomGame) => {
         playMode = game.mode;
         selectedTrack = game.track;
-        if (previewRig) previewRig.turretGroup.visible = playMode === 'battle';
+        if (previewRig) previewRig.setArmed(playMode === 'battle');
         mp.hostSetGame(game);
       },
       onToggleMute: () => audio.toggleMute(),
@@ -453,6 +455,7 @@ function startRaceGame(start = () => raceManager.startRace(selectedCar, playerNa
   }
   if (previewRig) {
     gfx.scene.remove(previewRig.root);
+    disposeGroupResources(previewRig.root);
     previewRig = null;
   }
   if (touchControls) {
@@ -539,6 +542,7 @@ function prepareMatchHUD() {
   }
   if (previewRig) {
     gfx.scene.remove(previewRig.root);
+    disposeGroupResources(previewRig.root);
     previewRig = null;
   }
   if (touchControls) {
@@ -692,8 +696,8 @@ function animate(now: number) {
       previewRig.root.rotation.y = menuElapsed * 0.65;
       previewRig.updateVisuals(dt, menuElapsed, 10, 0, false, 0);
     }
-    gfx.camera.position.lerp(new THREE.Vector3(0, 3.1, 13.2), dt * 4);
-    camLook.lerp(new THREE.Vector3(0, 0.55, 0), dt * 4);
+    gfx.camera.position.lerp(new THREE.Vector3(0, 2.7, 9.8), dt * 4);
+    camLook.lerp(new THREE.Vector3(0, 0.1, 0), dt * 4);
     gfx.camera.lookAt(camLook);
     gfx.updateShadowTarget(0, 0);
   } else if (mode === 'playing' && hud) {
